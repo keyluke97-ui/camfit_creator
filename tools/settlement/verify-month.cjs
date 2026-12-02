@@ -39,7 +39,7 @@ const digitsOnly = (s) => String(s ?? '').replace(/\D/g, '');
 const won = (n) => (n == null ? '?' : Number(n).toLocaleString());
 const monthOf = (dateStr) => String(dateStr || '').slice(0, 7);
 
-// 계좌번호 마스킹 — 앞 3자리…뒤 4자리. 비교는 반드시 digitsOnly 전체로 할 것(SOP §4 2026-12 홍뚜부부)
+// 계좌번호 마스킹 — 앞 3자리…뒤 4자리. 비교는 반드시 digitsOnly 전체로 할 것(SOP §4 2026-12 '계좌번호 앞자리만 다른 불일치')
 function maskAccount(value) {
     const d = digitsOnly(value);
     if (!d) return '(없음)';
@@ -110,7 +110,7 @@ function campNamesOverlap(a, b) {
     return ca.includes(cb) || cb.includes(ca);
 }
 
-// 채널명 비교 키 — 대소문자·공백·기호 무시. "짹짹이야(사용x)" → "짹짹이야사용x"
+// 채널명 비교 키 — 대소문자·공백·기호 무시. "채널명(사용x)" → "채널명사용x"
 const channelKey = (s) => String(s ?? '').toLowerCase().replace(/[^0-9a-z가-힣]/g, '');
 
 // 은행명 비교 키 — "IBK기업은행"·"기업" / "카카오뱅크"·"카카오" / "KB국민"·"국민은행"을 같게 본다
@@ -148,7 +148,7 @@ function findMisclassified({ contents, applications, premiumPairs = new Set() })
 }
 
 // ── 검사 ② 현행 시트 『크리에이터정산』 대조 + 기지급 (SOP §3-②-4) ──
-// 키 = 캠핑장 레코드 id + 등급 + 협찬비. 성함은 키에 넣지 않는다 — 명의 교체(치악신림: AT 강바다 / 시트 곽동화)를 잡기 위해.
+// 키 = 캠핑장 레코드 id + 등급 + 협찬비. 성함은 키에 넣지 않는다 — 명의 교체(SOP §4 2026-12 치악신림 사례 — AT와 시트 성함이 다름)를 잡기 위해.
 // 같은 캠페인에 같은 등급 크리에이터가 여럿이면 키가 겹치므로, "다른 달 시트 행 수 > 그 달들의 AT 저장 수"일 때만
 // 기지급으로 단정하고, 아니면 "같은 키가 다른 달에도 있음(확인)"으로만 표시한다.
 //
@@ -699,7 +699,7 @@ async function main() {
                 const via = m.matchedBy === '이름' ? (m.sameName > 1 ? `, 동명 ${m.sameName}행` : '') : `, ${m.matchedBy}으로 매칭 — 시트 이름 ${m.info.name || '(빈칸)'}`;
                 console.log(`🚨 ${m.person.name}(${m.person.channels.join('/')}${via}): ${m.diffs.join(' / ')}`);
             }
-            if (accounts.mismatches.length) console.log('→ 통장사본 기준으로 확정 → 담당자(최우석)·재무(서희님)에게 알림, Airtable도 정정 (SOP §3-④)');
+            if (accounts.mismatches.length) console.log('→ 통장사본 기준으로 확정 → 정산 담당자·재무에게 알림, Airtable도 정정 (SOP §3-④)');
             for (const p of accounts.notFound) {
                 console.log(`ℹ️ 『크리에이터정보』에 없음: ${p.name}(${p.channels.join('/')}) → 정산 서류 (b) 대상일 수 있음 — 드라이브 폴더 확인`);
             }
