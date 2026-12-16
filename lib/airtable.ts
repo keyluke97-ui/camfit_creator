@@ -5,6 +5,8 @@ import { validateChannelPayload, collectMissingForPublish, needsReReview, normal
 import {
     OFFER_STATUS_PENDING, OFFER_STATUS_ACCEPTED, OFFER_STATUS_REJECTED, OFFER_WRITABLE_FIELDS,
 } from '@/lib/constants'; // CHANGED: 1b 제안 수신함 — 상태값 + 쓰기 화이트리스트
+import { resolveStayApplyBlock, resolveStayPostCheck } from '@/lib/stayRules'; // CHANGED: 스테이 협찬 신청 판정
+import type { StayPostCheckRow } from '@/lib/stayRules';
 import { deadlineMs, canRespond, validateOfferResponse } from '@/lib/offerRules'; // CHANGED: 1b — 마감·응답 판정은 화면과 같은 함수를 쓴다
 import type { OfferResponseAction } from '@/lib/offerRules';
 import type {
@@ -3026,6 +3028,187 @@ export async function getCreatorTier(creatorId: string): Promise<TierLevel | nul
         const statusCode = (error as { statusCode?: number }).statusCode;
         if (statusCode === 404 || statusCode === 403) return null;
         console.error('[getCreatorTier] 크리에이터 등급 조회 실패:', error);
+        throw error;
+    }
+}
+
+/** 없는 레코드 ID는 403 NOT_AUTHORIZED로도 온다 (실측) → 404와 같이 "없음"으로 본다. */
+function isRecordMissing(error: unknown): boolean {
+    const statusCode = (error as { statusCode?: number }).statusCode;
+    return statusCode === 404 || statusCode === 403;
+}
+
+function toStayPostCheckRow(record: { id: string; get: (field: string) => unknown }): StayPostCheckRow {
+    return {
+        id: record.id,
+        seq: Number(record.get('신청 번호') ?? 0),
+        stayCampaignId: firstValue(record.get('스테이 업체')),
+        status: (firstValue(record.get('상태')) || '예약 전') as StayApplicationStatus,
+    };
+}
+
+/** 사후 검증용 — 내 신청 전부(취소 포함). 소유권은 링크 필드 ID 배열로 다시 확인. */
+async function readMyStayPostCheckRows(creatorId: string): Promise<StayPostCheckRow[]> {
+    const records = await stayApplicationTable()
+        .select({
+            filterByFormula: `{크리에이터 레코드 ID} = '${escapeAirtableValue(creatorId)}'`,
+            fields: ['신청 번호', '스테이 업체', '상태', '크리에이터'],
+        })
+        .all();
+    return records
+        .filter((record) => {
+            const links = record.get('크리에이터');
+            return Array.isArray(links) && (links as string[]).includes(creatorId);
+        })
+        .map(toStayPostCheckRow);
+}
+
+/** 사후 검증용 — 이 업체의 계약 횟수와 연결된 신청 전부. 링크 필드는 수식으로 못 거르므로 업체 행의 역링크 ID로 읽는다. */
+async function readCampaignStayPostCheckRows(stayCampaignId: string): Promise<{ capacity: number; rows: StayPostCheckRow[] }> {
+    const campaign = await stayCampaignTable().find(stayCampaignId);
+    const capacity = Number(campaign.get('계약 횟수') ?? 0);
+    const applicationIds = (campaign.get('스테이 신청') as string[] | undefined) ?? [];
+    if (applicationIds.length === 0) return { capacity, rows: [] };
+    const idFormula = applicationIds.map((id) => `RECORD_ID() = '${escapeAirtableValue(id)}'`).join(', ');
+    const records = await stayApplicationTable()
+        .select({ filterByFormula: `OR(${idFormula})`, fields: ['신청 번호', '스테이 업체', '상태'] })
+        .all();
+    return { capacity, rows: records.map(toStayPostCheckRow) };
+}
+
+/**
+ * 스테이 신청. 프리미엄 applyCampaign과 같은 2단계 방어 — Airtable엔 트랜잭션이 없다.
+ *  1) 사전 판정(resolveStayApplyBlock) → 2) 생성 → 3) 업체·내 신청 재조회 → 4) 사후 판정(resolveStayPostCheck, 신청 번호 순위)
+ *  → 차단이면 방금 만든 레코드를 지우고 throw. 생성 이후 어떤 예외든 cleanup으로 지운다.
+ * 실패는 throw new Error(StayApplyError) — 라우트가 STAY_ERROR_STATUS로 변환. 그 밖의 메시지는 500.
+ */
+export async function applyStay(params: {
+    stayCampaignId: string;
+    creatorId: string;
+    channelName: string;
+}): Promise<{ applicationId: string; couponCode: string }> {
+    let createdApplicationId: string | null = null;
+    try {
+        const [campaignRecord, myApplications, tier] = await Promise.all([
+            stayCampaignTable().find(params.stayCampaignId).catch((error: unknown) => {
+                if (isRecordMissing(error)) return null; // 없는 업체 = 모집 중 아님
+                throw error;
+            }),
+            getMyStayApplications(params.creatorId),
+            getCreatorTier(params.creatorId),
+        ]);
+        if (myApplications === null) throw new Error('내 스테이 신청 조회 실패'); // 빈 배열로 오인하면 중복 신청이 통과한다
+
+        const portalState = campaignRecord ? firstValue(campaignRecord.get('포털 상태')).trim() : '';
+        const couponCode = campaignRecord ? firstValue(campaignRecord.get('쿠폰코드')).trim() : '';
+        const block = resolveStayApplyBlock({
+            tier,
+            campaignState: portalState === '모집중' || portalState === '마감' ? portalState : '',
+            couponCode,
+            stayCampaignId: params.stayCampaignId,
+            myActive: myApplications.map((application) => ({ stayCampaignId: application.stayCampaignId, status: application.status })),
+        });
+        if (block) throw new Error(block);
+
+        const created = await stayApplicationTable().create([
+            {
+                fields: {
+                    '크리에이터': [params.creatorId],
+                    '크리에이터 레코드 ID': params.creatorId,
+                    '크리에이터 채널명': params.channelName,
+                    '스테이 업체': [params.stayCampaignId],
+                    '상태': '예약 전',
+                    '확인 체크': true,
+                } as unknown as Partial<FieldSet>,
+            },
+        ]);
+        if (!created || created.length === 0) throw new Error('FAILED_TO_CREATE_APPLICATION');
+        createdApplicationId = created[0].id;
+
+        const [campaignRows, myRows] = await Promise.all([
+            readCampaignStayPostCheckRows(params.stayCampaignId),
+            readMyStayPostCheckRows(params.creatorId),
+        ]);
+        const postBlock = resolveStayPostCheck({
+            myApplicationId: createdApplicationId,
+            capacity: campaignRows.capacity,
+            campaignRows: campaignRows.rows,
+            myRows,
+        });
+        if (postBlock) {
+            console.error(`[applyStay 사후 검증] campaign=${params.stayCampaignId} application=${createdApplicationId} → ${postBlock}, 롤백`);
+            await stayApplicationTable().destroy(createdApplicationId);
+            createdApplicationId = null; // 롤백 완료 — cleanup 중복 삭제 방지
+            throw new Error(postBlock);
+        }
+
+        return { applicationId: createdApplicationId, couponCode };
+    } catch (error) {
+        console.error('[applyStay] 스테이 신청 실패:', (error as Error).message);
+        if (createdApplicationId) {
+            try {
+                await stayApplicationTable().destroy(createdApplicationId);
+            } catch (cleanupError) {
+                console.error(`[applyStay] cleanup 실패 — ${createdApplicationId} 수동 삭제 필요:`, cleanupError);
+            }
+        }
+        throw error;
+    }
+}
+
+/**
+ * 신청 소유권 — 링크 필드 `크리에이터`의 레코드 ID 배열로만 판정 (채널명 표시값 매칭은 IDOR, CLAUDE.md §4-5).
+ * 없는 신청은 false. 그 밖의 조회 오류는 throw (Airtable 장애를 "남의 신청 403"으로 둔갑시키지 않는다).
+ */
+export async function verifyStayApplicationOwnership(applicationId: string, creatorId: string): Promise<boolean> {
+    try {
+        const record = await stayApplicationTable().find(applicationId);
+        const links = record.get('크리에이터');
+        return Array.isArray(links) && (links as string[]).includes(creatorId);
+    } catch (error) {
+        if (isRecordMissing(error)) return false;
+        console.error('[verifyStayApplicationOwnership] 신청 조회 실패:', error);
+        throw error;
+    }
+}
+
+/** 상태가 이 목록이 아니면 throw INVALID_STATE (라우트 409). 취소·노쇼 건을 되살리거나 덮지 않는다. */
+async function assertStayApplicationStatus(applicationId: string, allowed: StayApplicationStatus[]): Promise<void> {
+    const record = await stayApplicationTable().find(applicationId);
+    const status = firstValue(record.get('상태')) as StayApplicationStatus;
+    if (!allowed.includes(status)) throw new Error('INVALID_STATE');
+}
+
+/** 입실일·객실 등록 → 방문 예정. 예약 전·방문 예정 건만 (방문 예정은 날짜 변경). checkInDate는 'YYYY-MM-DD' (라우트가 검증). */
+export async function updateStayCheckin(applicationId: string, checkInDate: string, room: string): Promise<void> {
+    try {
+        await assertStayApplicationStatus(applicationId, ['예약 전', '방문 예정']);
+        await stayApplicationTable().update(applicationId, {
+            '입실일': checkInDate,
+            '객실': room,
+            '상태': '방문 예정',
+        } as unknown as Partial<FieldSet>);
+    } catch (error) {
+        console.error('[updateStayCheckin] 입실일 등록 실패:', (error as Error).message);
+        throw error;
+    }
+}
+
+/**
+ * 본인 취소. 예약 전·방문 예정 건만 — 노쇼를 취소로 덮으면 노쇼 기록이 사라지고 자리가 반환된다.
+ * ⚠️ 입실일은 지우지 않는다 (프리미엄 취소와 다름): 「직전 취소」 수식이 입실일과 취소 시각을 비교한다.
+ */
+export async function cancelStayApplication(applicationId: string, reason?: string): Promise<void> {
+    try {
+        await assertStayApplicationStatus(applicationId, ['예약 전', '방문 예정']);
+        await stayApplicationTable().update(applicationId, {
+            '상태': '취소',
+            '취소 주체': '본인',
+            '취소 시각': new Date().toISOString(),
+            '취소 사유': (reason ?? '').trim(),
+        } as unknown as Partial<FieldSet>);
+    } catch (error) {
+        console.error('[cancelStayApplication] 취소 실패:', (error as Error).message);
         throw error;
     }
 }

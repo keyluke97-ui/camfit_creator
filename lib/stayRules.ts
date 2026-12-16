@@ -47,18 +47,41 @@ export function resolveStayApplyBlock(input: {
     return null;
 }
 
+/** 사후 검증용 신청 행 — 신청 번호(autoNumber)는 생성 순서대로 증가하고 겹치지 않는다. */
+export interface StayPostCheckRow {
+    id: string;
+    seq: number;
+    stayCampaignId: string;
+    status: StayApplicationStatus;
+}
+
 /**
- * 생성 직후 재조회 결과로 내리는 판정. Airtable엔 트랜잭션이 없어
- * 동시 신청(마지막 한 자리 / 같은 사람 연타)은 저장 후에야 드러난다. null이 아니면 방금 만든 레코드를 지운다.
+ * 생성 직후 재조회 결과로 내리는 판정. Airtable엔 트랜잭션이 없어 동시 신청(마지막 한 자리 / 같은 사람 연타)은
+ * 저장 후에야 드러난다. null이 아니면 방금 만든 레코드를 지운다.
+ * 다시 읽은 실제 행으로 승자를 정한다. 동시에 들어온 신청들이 모두 같은 결론을 내도록
+ * "개수"가 아니라 "신청 번호 순위"로 판정한다 — 개수로 보면 둘 다 초과로 보고 둘 다 롤백해 자리가 빈다.
+ *  - 자리: 이 업체의 취소 아닌 신청 중 내 순위 < 계약 횟수
+ *  - 같은 업체: 나보다 먼저 만든 내 취소 아닌 신청이 있으면 이미 신청
+ *  - 다른 업체 예약 전: 나보다 먼저 만든 내 예약 전이 다른 업체에 있으면 차단
  */
 export function resolveStayPostCheck(input: {
-    remainingAfter: number;
-    mySameCampaignActiveCount: number;
-    myPendingCount: number;
+    myApplicationId: string;
+    capacity: number;
+    campaignRows: StayPostCheckRow[];
+    myRows: StayPostCheckRow[];
 }): StayApplyError | null {
-    if (input.remainingAfter < 0) return 'CAMPAIGN_FULL';
-    if (input.mySameCampaignActiveCount > 1) return 'ALREADY_APPLIED';
-    if (input.myPendingCount > 1) return 'PENDING_EXISTS';
+    const mine = input.myRows.find((row) => row.id === input.myApplicationId);
+    if (!mine) return 'CAMPAIGN_FULL';
+
+    const activeInCampaign = input.campaignRows
+        .filter((row) => row.status !== '취소')
+        .sort((a, b) => a.seq - b.seq);
+    const rank = activeInCampaign.findIndex((row) => row.id === mine.id);
+    if (rank === -1 || rank >= input.capacity) return 'CAMPAIGN_FULL';
+
+    const earlierMine = input.myRows.filter((row) => row.id !== mine.id && row.seq < mine.seq);
+    if (earlierMine.some((row) => row.stayCampaignId === mine.stayCampaignId && row.status !== '취소')) return 'ALREADY_APPLIED';
+    if (earlierMine.some((row) => row.stayCampaignId !== mine.stayCampaignId && row.status === '예약 전')) return 'PENDING_EXISTS';
     return null;
 }
 

@@ -54,11 +54,30 @@ check('노쇼 이력 있어도 통과', resolveStayApplyBlock({ ...ok, myActive:
 check('자격이 마감보다 먼저', resolveStayApplyBlock({ ...ok, tier: '1', campaignState: '마감' }), 'NOT_ELIGIBLE');
 check('마감이 코드보다 먼저', resolveStayApplyBlock({ ...ok, campaignState: '마감', couponCode: '' }), 'CAMPAIGN_FULL');
 
-// ── 사후 검증 ──
-check('사후 음수', resolveStayPostCheck({ remainingAfter: -1, mySameCampaignActiveCount: 1, myPendingCount: 1 }), 'CAMPAIGN_FULL');
-check('사후 중복', resolveStayPostCheck({ remainingAfter: 0, mySameCampaignActiveCount: 2, myPendingCount: 2 }), 'ALREADY_APPLIED');
-check('사후 예약 전 2건', resolveStayPostCheck({ remainingAfter: 3, mySameCampaignActiveCount: 1, myPendingCount: 2 }), 'PENDING_EXISTS');
-check('사후 정상', resolveStayPostCheck({ remainingAfter: 0, mySameCampaignActiveCount: 1, myPendingCount: 1 }), null);
+// ── 사후 검증 (신청 번호 순서로 승자 결정 — 동시 신청 모두가 같은 결론을 낸다) ──
+// row(seq, campaign, status) — 신청 번호(autoNumber)는 생성 순서대로 증가
+const row = (id: string, seq: number, stayCampaignId = 'recA', status: '예약 전' | '방문 예정' | '취소' | '노쇼' = '예약 전') =>
+    ({ id, seq, stayCampaignId, status });
+check('사후 자리 안: 통과',
+    resolveStayPostCheck({ myApplicationId: 'a2', capacity: 2, campaignRows: [row('x1', 1, 'recA', '방문 예정'), row('a2', 2)], myRows: [row('a2', 2)] }), null);
+check('사후 마지막 자리 동시: 먼저 만든 쪽 통과',
+    resolveStayPostCheck({ myApplicationId: 'a2', capacity: 2, campaignRows: [row('x1', 1, 'recA', '방문 예정'), row('a2', 2), row('b3', 3)], myRows: [row('a2', 2)] }), null);
+check('사후 마지막 자리 동시: 늦게 만든 쪽 마감',
+    resolveStayPostCheck({ myApplicationId: 'b3', capacity: 2, campaignRows: [row('x1', 1, 'recA', '방문 예정'), row('a2', 2), row('b3', 3)], myRows: [row('b3', 3)] }), 'CAMPAIGN_FULL');
+check('사후 취소 건은 자리 계산에서 제외',
+    resolveStayPostCheck({ myApplicationId: 'b3', capacity: 2, campaignRows: [row('x1', 1, 'recA', '취소'), row('a2', 2), row('b3', 3)], myRows: [row('b3', 3)] }), null);
+check('사후 노쇼는 자리 차지',
+    resolveStayPostCheck({ myApplicationId: 'b3', capacity: 2, campaignRows: [row('x1', 1, 'recA', '노쇼'), row('a2', 2), row('b3', 3)], myRows: [row('b3', 3)] }), 'CAMPAIGN_FULL');
+check('사후 같은 사람 연타: 첫 건 통과',
+    resolveStayPostCheck({ myApplicationId: 'a2', capacity: 5, campaignRows: [row('a2', 2), row('a3', 3)], myRows: [row('a2', 2), row('a3', 3)] }), null);
+check('사후 같은 사람 연타: 둘째 건 이미 신청',
+    resolveStayPostCheck({ myApplicationId: 'a3', capacity: 5, campaignRows: [row('a2', 2), row('a3', 3)], myRows: [row('a2', 2), row('a3', 3)] }), 'ALREADY_APPLIED');
+check('사후 다른 업체 동시 예약 전: 늦은 쪽 차단',
+    resolveStayPostCheck({ myApplicationId: 'a3', capacity: 5, campaignRows: [row('a3', 3)], myRows: [row('a2', 2, 'recB'), row('a3', 3)] }), 'PENDING_EXISTS');
+check('사후 다른 업체 동시 예약 전: 이른 쪽 통과',
+    resolveStayPostCheck({ myApplicationId: 'a2', capacity: 5, campaignRows: [row('a2', 2)], myRows: [row('a2', 2), row('a3', 3, 'recC')] }), null);
+check('사후 내 신청이 목록에 없으면(이미 지워짐) 마감 처리',
+    resolveStayPostCheck({ myApplicationId: 'zz', capacity: 5, campaignRows: [row('a2', 2)], myRows: [row('a2', 2)] }), 'CAMPAIGN_FULL');
 
 // ── KST 날짜 ──
 check('KST 자정 직전 신청', kstYmd('2026-12-16T14:50:00Z'), '2026-12-16');
