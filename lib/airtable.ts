@@ -42,7 +42,12 @@ import type {
     AdminOfferRow,
     AdminSettlement,
     AdminSettlementPerson,
-    AdminWeeklyInflow
+    AdminWeeklyInflow,
+    StayCampaign, // CHANGED: 스테이 협찬
+    StayApplication,
+    StayApplicationStatus,
+    AirtableStayCampaignRecord,
+    AirtableStayApplicationRecord
 } from '@/types';
 
 /**
@@ -101,6 +106,9 @@ let _contentUploadTable: ReturnType<typeof getTable> | null = null;
 let _accommodationTable: ReturnType<typeof getTable> | null = null;
 // CHANGED: 1b 제안 수신함 — 지명 제안 테이블 추가
 let _offerTable: ReturnType<typeof getTable> | null = null;
+// CHANGED: 스테이 협찬 — 업체(동기화) + 신청 테이블
+let _stayCampaignTable: ReturnType<typeof getTable> | null = null;
+let _stayApplicationTable: ReturnType<typeof getTable> | null = null;
 
 const userTable = () => (_userTable ??= getTable('AIRTABLE_USER_TABLE_ID'));
 const campaignTable = () => (_campaignTable ??= getTable('AIRTABLE_CAMPAIGN_TABLE_ID'));
@@ -112,6 +120,8 @@ const partnerApplicationTable = () => (_partnerApplicationTable ??= getTable('AI
 const contentUploadTable = () => (_contentUploadTable ??= getTable('AIRTABLE_CONTENT_UPLOAD_TABLE_ID'));
 const accommodationTable = () => (_accommodationTable ??= getTable('AIRTABLE_ACCOMMODATION_TABLE_ID'));
 const offerTable = () => (_offerTable ??= getTable('AIRTABLE_OFFER_TABLE_ID'));
+const stayCampaignTable = () => (_stayCampaignTable ??= getTable('AIRTABLE_STAY_CAMPAIGN_TABLE_ID'));
+const stayApplicationTable = () => (_stayApplicationTable ??= getTable('AIRTABLE_STAY_APPLICATION_TABLE_ID'));
 
 /**
  * 등급별 필드명 매핑
@@ -2901,4 +2911,121 @@ export async function extendCampaignDeadline(
     }
 
     return { ...result, applied: true, verified };
+}
+
+// ──────────────────────────────────────────────
+// 스테이 협찬 (펜션·글램핑·카라반 업체 쿠폰 = 1박 무료)
+// 스펙: docs/superpowers/specs/2026-12-16-stay-friendly-portal-design.md §7~§9
+// 판정 규칙은 lib/stayRules.ts — 여기선 읽고 쓰기만 한다.
+// ──────────────────────────────────────────────
+
+// 목록에 실어도 되는 칸만 읽는다. 쿠폰코드는 여기 넣지 않는다 (신청 전 노출 금지).
+const STAY_CAMPAIGN_LIST_FIELDS = ['업체명', '지역', '숙소 유형', '주말 100% 개방', '협찬 종료일', '남은 자리', '포털 상태'];
+
+/** lookup·동기화 값은 배열·문자열·숫자가 섞여 온다 → 첫 값을 문자열로. */
+function firstValue(value: unknown): string {
+    if (Array.isArray(value)) return value.length > 0 && value[0] != null ? String(value[0]) : '';
+    if (value === null || value === undefined) return '';
+    return String(value);
+}
+
+function mapStayCampaignRecord(record: AirtableStayCampaignRecord): StayCampaign | null {
+    const state = firstValue(record.fields['포털 상태']).trim();
+    if (state !== '모집중' && state !== '마감') return null;
+    return {
+        id: record.id,
+        name: firstValue(record.fields['업체명']),
+        region: firstValue(record.fields['지역']),
+        stayType: firstValue(record.fields['숙소 유형']),
+        weekendOpen: firstValue(record.fields['주말 100% 개방']) === '열기',
+        endDate: firstValue(record.fields['협찬 종료일']).trim(),
+        remaining: Number(record.fields['남은 자리'] ?? 0),
+        state,
+    };
+}
+
+/**
+ * 포털 목록 — 포털 상태가 모집중·마감인 업체만 (빈칸 = 숨김). 모집중 먼저, 같은 상태 안에선 종료일 빠른 순.
+ * 실패 시 빈 배열 (조회 함수 규칙).
+ */
+export async function getStayCampaigns(): Promise<StayCampaign[]> {
+    try {
+        const records = await stayCampaignTable()
+            .select({
+                filterByFormula: `OR({포털 상태} = '모집중', {포털 상태} = '마감')`,
+                fields: STAY_CAMPAIGN_LIST_FIELDS,
+            })
+            .all();
+        const campaigns = records
+            .map((record) => mapStayCampaignRecord({ id: record.id, fields: record.fields as AirtableStayCampaignRecord['fields'] }))
+            .filter((campaign): campaign is StayCampaign => campaign !== null);
+        campaigns.sort((a, b) => {
+            if (a.state !== b.state) return a.state === '모집중' ? -1 : 1;
+            return a.endDate.localeCompare(b.endDate);
+        });
+        return campaigns;
+    } catch (error) {
+        console.error('[getStayCampaigns] 스테이 업체 조회 실패:', error);
+        return [];
+    }
+}
+
+function mapStayApplicationRecord(record: AirtableStayApplicationRecord): StayApplication {
+    const fields = record.fields;
+    return {
+        id: record.id,
+        stayCampaignId: firstValue(fields['스테이 업체']),
+        campaignName: firstValue(fields['업체명']),
+        couponCode: firstValue(fields['쿠폰코드']).trim(),
+        status: (firstValue(fields['상태']) || '예약 전') as StayApplicationStatus,
+        checkInDate: firstValue(fields['입실일']),
+        room: firstValue(fields['객실']),
+        appliedAt: firstValue(fields['신청 시각']),
+        contentCount: Number(fields['콘텐츠 제출 수'] ?? 0),
+    };
+}
+
+/**
+ * 내 스테이 신청 (취소 제외, 최근 신청 먼저).
+ * 조회는 `크리에이터 레코드 ID` 텍스트 칸으로 하고 — 링크 필드는 수식으로 ID 매칭이 안 된다(CLAUDE.md §4-5) —
+ * 소유권은 링크 필드의 레코드 ID 배열로 다시 확인한다.
+ * ⚠️ 실패 시 null (빈 배열이 아님): 신청 차단 판정이 "신청 없음"으로 오인하면 중복 신청이 통과한다.
+ */
+export async function getMyStayApplications(creatorId: string): Promise<StayApplication[] | null> {
+    try {
+        const records = await stayApplicationTable()
+            .select({
+                filterByFormula: `AND({크리에이터 레코드 ID} = '${escapeAirtableValue(creatorId)}', {상태} != '취소')`,
+            })
+            .all();
+        const applications = records
+            .filter((record) => {
+                const links = record.get('크리에이터');
+                return Array.isArray(links) && (links as string[]).includes(creatorId);
+            })
+            .map((record) => mapStayApplicationRecord({ id: record.id, fields: record.fields as AirtableStayApplicationRecord['fields'] }));
+        applications.sort((a, b) => b.appliedAt.localeCompare(a.appliedAt));
+        return applications;
+    } catch (error) {
+        console.error('[getMyStayApplications] 스테이 신청 조회 실패:', error);
+        return null;
+    }
+}
+
+/**
+ * 크리에이터 명단의 현재 등급 (JWT tier는 7일 묵을 수 있어 신청·목록 게이트는 DB를 다시 본다).
+ * 레코드가 없으면 null (403·404). ⚠️ 그 밖의 오류는 throw — null로 삼키면 Airtable 장애가 "등급 없음(403)"으로 둔갑한다.
+ */
+export async function getCreatorTier(creatorId: string): Promise<TierLevel | null> {
+    try {
+        const record = await creatorTable().find(creatorId);
+        const ratingValue = record.get('등급화');
+        return (ratingValue ? String(ratingValue) : '1') as TierLevel;
+    } catch (error) {
+        // 없는 레코드 ID는 404가 아니라 403 NOT_AUTHORIZED로 온다 (실측 2026-12-16) → 둘 다 "레코드 없음"
+        const statusCode = (error as { statusCode?: number }).statusCode;
+        if (statusCode === 404 || statusCode === 403) return null;
+        console.error('[getCreatorTier] 크리에이터 등급 조회 실패:', error);
+        throw error;
+    }
 }
