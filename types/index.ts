@@ -303,7 +303,8 @@ export interface PremiumRegisterPayload extends PremiumRegisterFormData {
 // ──────────────────────────────────────────────
 
 // CHANGED: 콘텐츠 전달 탭 — 협찬 종류 (캠핑 용품 제외)
-export type SponsorshipType = '캠핑장 예약' | '프리미엄 협찬';
+// CHANGED (2026-12-16): 스테이 협찬 추가 — Airtable 단일 선택 선택지와 글자까지 같아야 한다
+export type SponsorshipType = '캠핑장 예약' | '프리미엄 협찬' | '스테이 협찬';
 
 // CHANGED: 콘텐츠 제출 요청 페이로드
 export interface ContentSubmitPayload {
@@ -320,6 +321,8 @@ export interface ContentSubmitPayload {
     // 프리미엄 협찬
     premiumCampaignRecordId?: string;     // 캠지기 모집 폼 linked record
     premiumRegistrationRecordId?: string; // 프리미엄 협찬 신청 인플루언서 linked record (premiumId 자동)
+    // CHANGED (2026-12-16): 스테이 협찬 — 「스테이 신청」 linked record (본인 소유 확인 후)
+    stayApplicationRecordId?: string;
     // CHANGED: 채널명 + 제출 경로 필드 추가
     channelName?: string;                 // 인플루언서 컨텐츠 업로드 프라이머리 필드(채널명) 채우기
     submissionSource?: string;            // 제출 경로 표시 (포털: "크리에이터 포털 통해서 진행")

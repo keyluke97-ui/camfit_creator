@@ -2,7 +2,7 @@
 // /api/stay 5개 라우트 실측 — 개발 서버(localhost)에 테스트 계정 JWT를 직접 서명해 호출한다.
 // 토큰은 이 프로세스 안에서만 쓰고 출력하지 않는다.
 // 실행: npx tsx --env-file=.env.local tools/stay/smoke-api.ts [baseUrl]            ← 읽기·거절만 (Airtable 쓰기 없음)
-//       npx tsx --env-file=.env.local tools/stay/smoke-api.ts [baseUrl] --write    ← ⚠️ 승인 후: 신청·입실일·취소·강등 흐름 (끝나면 정리)
+//       npx tsx --env-file=.env.local tools/stay/smoke-api.ts [baseUrl] --write    ← ⚠️ 승인 후: 신청·입실일·취소·강등·콘텐츠 제출 흐름 (끝나면 테스트 신청·업로드 레코드 삭제)
 
 import Airtable from 'airtable';
 import { SignJWT } from 'jose';
@@ -78,6 +78,11 @@ async function readOnlyChecks() {
     // 없는 신청 → 소유 아님 403 (쓰기 없음)
     check('없는 신청 입실일 403', (await call('PATCH', '/api/stay/applications/checkin', tokenA, { applicationId: FAKE_ID, checkInDate: '2027-02-01', room: '101' })).status, 403);
     check('없는 신청 취소 403', (await call('PATCH', '/api/stay/applications/status', tokenA, { applicationId: FAKE_ID })).status, 403);
+
+    // 콘텐츠 제출 — 스테이 협찬은 신청 ID 필수 + 본인 소유 (둘 다 쓰기 전에 거절)
+    const content = { sponsorshipType: '스테이 협찬', uploadDate: '2027-01-25', contentLink: 'https://www.instagram.com/p/staytest/' };
+    check('콘텐츠 스테이 신청 없음 400', (await call('POST', '/api/content/submit', tokenA, content)).status, 400);
+    check('콘텐츠 남의/없는 신청 403', (await call('POST', '/api/content/submit', tokenA, { ...content, stayApplicationRecordId: FAKE_ID })).status, 403);
 }
 
 async function writeChecks() {
@@ -89,6 +94,8 @@ async function writeChecks() {
         const ids = ((await campaignTable.find(campaignId)).get('스테이 신청') as string[] | undefined) ?? [];
         for (let i = 0; i < ids.length; i += 10) await applicationTable.destroy(ids.slice(i, i + 10));
     };
+    const contentTable = base(process.env.AIRTABLE_CONTENT_UPLOAD_TABLE_ID!);
+    let uploadRecordId = '';
     const tokenA = await tokenFor(creatorA, '2');
     const tokenB = await tokenFor(creatorB, '3');
 
@@ -123,7 +130,19 @@ async function writeChecks() {
         check('취소 200', (await call('PATCH', '/api/stay/applications/status', tokenA, { applicationId, reason: '스모크' })).status, 200);
         check('취소 후 내 신청 0건', ((await call('GET', '/api/stay/applications/my', tokenA)).json.applications as unknown[]).length, 0);
         check('취소 건 재취소 409', (await call('PATCH', '/api/stay/applications/status', tokenA, { applicationId })).status, 409);
+
+        // 콘텐츠 제출 → 「스테이 신청」 콘텐츠 제출 수 1 → 표시 완료 근거. 업로드 레코드는 끝에서 지운다
+        const second = await call('POST', '/api/stay/apply', tokenA, { stayCampaignId: campaignId });
+        const secondId = second.json.applicationId as string;
+        await call('PATCH', '/api/stay/applications/checkin', tokenA, { applicationId: secondId, checkInDate: '2027-01-20', room: '별채 101' });
+        check('남의 신청으로 콘텐츠 403', (await call('POST', '/api/content/submit', tokenB, { sponsorshipType: '스테이 협찬', uploadDate: '2027-01-25', contentLink: 'https://www.instagram.com/p/staytest/', stayApplicationRecordId: secondId })).status, 403);
+        const submitted = await call('POST', '/api/content/submit', tokenA, { sponsorshipType: '스테이 협찬', uploadDate: '2027-01-25', contentLink: 'https://www.instagram.com/p/staytest/', stayApplicationRecordId: secondId });
+        check('콘텐츠 제출 200', submitted.status, 200);
+        uploadRecordId = (submitted.json.recordId as string) || '';
+        const withContent = (await call('GET', '/api/stay/applications/my', tokenA)).json.applications as { id: string; contentCount: number }[];
+        check('콘텐츠 제출 수 1', withContent.find((a) => a.id === secondId)?.contentCount, 1);
     } finally {
+        if (uploadRecordId) await contentTable.destroy(uploadRecordId);
         await destroyTestApplications();
     }
 }
