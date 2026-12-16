@@ -1,6 +1,6 @@
 // 안심취소 리워드(트랙 A 파일럿) 참여 섹션 — 콘텐츠 전달 모달 안에서 토글로 펼침
 // 문구·금액·횟수는 lib/safeCancelReward.ts 설정값만 사용 (크리에이터 가이드 v93 문구와 동일)
-// CHANGED: 가이드 정렬 — 참여 유형 2개(기본형/클립형)를 먼저 고르고, 고른 유형의 홍보 문구 · 조건 · 체크만 보여준다. 2차 활용 동의 제거
+// CHANGED: 가이드 정렬 — 참여 유형 2개(기본형/클립형)를 먼저 고르고, 고른 유형의 소개 문구 · 조건 · 체크만 보여준다. 2차 활용 동의 제거
 'use client';
 
 import { useState } from 'react';
@@ -12,6 +12,8 @@ import {
     SAFE_CANCEL_SELECTION_NOTICES,
     SAFE_CANCEL_PARTICIPATION_TYPES,
     SAFE_CANCEL_PAYOUT_DAY_OF_NEXT_MONTH,
+    SAFE_CANCEL_VIDEO_TEXT,
+    SAFE_CANCEL_VIDEO_TEXT_RULES,
     formatSafeCancelRewardSummary,
     getApplicableSafeCancelChecklist,
     getSafeCancelParticipationType,
@@ -41,28 +43,20 @@ function CheckBox({ checked }: { checked: boolean }) {
     );
 }
 
-export default function SafeCancelRewardSection({
-    enabled,
-    onToggle,
-    checklist,
-    onChecklistChange,
-    participationType,
-    onParticipationTypeChange,
-}: SafeCancelRewardSectionProps) {
+// CHANGED: 복사 버튼이 2개(캡션 소개 문구 · 영상 안내 텍스트)가 되어 버튼마다 「복사됐어요」 상태를 따로 갖도록 분리
+// 인스타 앱 내 브라우저 등 Clipboard API가 막힌 환경 대비 — ApplicationModal과 같은 textarea 폴백, 둘 다 실패하면 직접 복사 안내
+function CopyTextButton({ text }: { text: string }) {
     const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
 
-    // CHANGED: 인스타 앱 내 브라우저 등 Clipboard API가 막힌 환경 대비 — ApplicationModal과 같은 textarea 폴백, 둘 다 실패하면 직접 복사 안내
-    const selectedType = participationType ? getSafeCancelParticipationType(participationType) : null;
-
-    const handleCopyCaption = async (captionText: string) => {
+    const handleCopy = async () => {
         let isCopied = false;
         try {
-            await navigator.clipboard.writeText(captionText);
+            await navigator.clipboard.writeText(text);
             isCopied = true;
         } catch (error) {
-            console.error('Caption copy via Clipboard API failed, trying fallback:', error);
+            console.error('Copy via Clipboard API failed, trying fallback:', error);
             const textarea = document.createElement('textarea');
-            textarea.value = captionText;
+            textarea.value = text;
             textarea.style.position = 'fixed';
             textarea.style.opacity = '0';
             document.body.appendChild(textarea);
@@ -73,6 +67,34 @@ export default function SafeCancelRewardSection({
         setCopyState(isCopied ? 'copied' : 'failed');
         if (isCopied) setTimeout(() => setCopyState('idle'), 2000);
     };
+
+    return (
+        <>
+            <button
+                type="button"
+                onClick={handleCopy}
+                className="w-full h-9 text-xs font-semibold bg-subtle text-ink rounded-lg hover:bg-subtle transition-colors"
+            >
+                {copyState === 'copied' ? '복사됐어요' : '문구 복사하기'}
+            </button>
+            {copyState === 'failed' && (
+                <p className="mt-1.5 text-[11px] text-red-500 text-center">
+                    복사가 안 됐어요. 위 문구를 길게 눌러 직접 복사해 주세요.
+                </p>
+            )}
+        </>
+    );
+}
+
+export default function SafeCancelRewardSection({
+    enabled,
+    onToggle,
+    checklist,
+    onChecklistChange,
+    participationType,
+    onParticipationTypeChange,
+}: SafeCancelRewardSectionProps) {
+    const selectedType = participationType ? getSafeCancelParticipationType(participationType) : null;
 
     return (
         <div className="mb-4">
@@ -165,7 +187,7 @@ export default function SafeCancelRewardSection({
 
                     {selectedType && (
                         <>
-                            {/* 캡션 필수 조건 + 유형별 홍보 문구 복사 */}
+                            {/* 캡션 필수 조건 + 유형별 소개 문구 복사 */}
                             <div className="bg-card border border-line rounded-lg p-3">
                                 <p className="text-[11px] font-semibold text-ink mb-1.5">캡션 필수 조건 (인스타 캡션 · 블로그 본문 · 유튜브 설명란)</p>
                                 <ol className="list-decimal pl-4 space-y-0.5 text-xs text-ink2 mb-2.5">
@@ -173,20 +195,24 @@ export default function SafeCancelRewardSection({
                                         <li key={rule}>{rule}</li>
                                     ))}
                                 </ol>
-                                <p className="text-[11px] text-ink3 mb-1">{selectedType.label} 안심취소 홍보 문구</p>
+                                {/* CHANGED: 가이드 명칭 「홍보 문구」 → 「소개 문구」 */}
+                                <p className="text-[11px] text-ink3 mb-1">{selectedType.label} 안심취소 소개 문구</p>
                                 <p className="text-xs text-ink font-medium leading-relaxed mb-2">{selectedType.captionText}</p>
-                                <button
-                                    type="button"
-                                    onClick={() => handleCopyCaption(selectedType.captionText)}
-                                    className="w-full h-9 text-xs font-semibold bg-subtle text-ink rounded-lg hover:bg-subtle transition-colors"
-                                >
-                                    {copyState === 'copied' ? '복사됐어요' : '문구 복사하기'}
-                                </button>
-                                {copyState === 'failed' && (
-                                    <p className="mt-1.5 text-[11px] text-red-500 text-center">
-                                        복사가 안 됐어요. 위 문구를 길게 눌러 직접 복사해 주세요.
-                                    </p>
-                                )}
+                                {/* 유형을 바꾸면 문구가 바뀌므로 key로 「복사됐어요」 상태를 초기화 */}
+                                <CopyTextButton key={selectedType.value} text={selectedType.captionText} />
+                            </div>
+
+                            {/* CHANGED: 가이드 11/12 개정 — 영상 안내 텍스트 (기본형 · 클립형 공통) */}
+                            <div className="bg-card border border-line rounded-lg p-3">
+                                <p className="text-[11px] font-semibold text-ink mb-1.5">영상 안내 텍스트 (릴스 · 쇼츠 · 유튜브 영상 화면에)</p>
+                                <ol className="list-decimal pl-4 space-y-0.5 text-xs text-ink2 mb-2.5">
+                                    {SAFE_CANCEL_VIDEO_TEXT_RULES.map((rule) => (
+                                        <li key={rule}>{rule}</li>
+                                    ))}
+                                </ol>
+                                <p className="text-[11px] text-ink3 mb-1">영상 안내 텍스트</p>
+                                <p className="text-xs text-ink font-medium leading-relaxed mb-2">{SAFE_CANCEL_VIDEO_TEXT}</p>
+                                <CopyTextButton text={SAFE_CANCEL_VIDEO_TEXT} />
                             </div>
 
                             {/* 클립형 조건 */}

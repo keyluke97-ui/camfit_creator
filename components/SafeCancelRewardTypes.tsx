@@ -38,7 +38,8 @@ export default function SafeCancelRewardTypes() {
                         캠핏 포인트 <span className="text-lg font-bold">{formatPoints(SAFE_CANCEL_GRADE_POINTS.source)}</span>
                     </p>
                     <p className="text-sm font-bold text-ink">클립형</p>
-                    <p className="text-xs text-ink2 bg-subtle rounded-md px-2 py-1.5">기본형 조건 3가지 포함</p>
+                    {/* CHANGED: 조건 개수를 하드코딩(3가지)하지 않고 기본형 조건 목록에서 계산 — 가이드 11/12 개정으로 4가지 */}
+                    <p className="text-xs text-ink2 bg-subtle rounded-md px-2 py-1.5">기본형 조건 {SAFE_CANCEL_REWARD_BASE_STEPS.length}가지 포함</p>
                     <p className="text-xs font-semibold text-ink">
                         <span className="text-[10px] font-bold bg-brand text-black rounded-full px-1.5 py-0.5 mr-1">+ 추가</span>
                         영상 클립 삽입
