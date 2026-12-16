@@ -24,7 +24,8 @@ import { readSeen, unseenIds } from '@/lib/offerSeen';
 // CHANGED (2026-09-02): 협찬 2분기 진입 카드 — 프로필·제안 배너를 대체한다
 import SponsorshipTracks from '@/components/SponsorshipTracks';
 import type { ApplyTrackDestination, OfferTrackDestination } from '@/lib/sponsorshipTrackRules';
-import type { Application, Campaign, ContentUpload, TierLevel, ChannelType, CampaignSortKey, ReviewStatus } from '@/types';
+import { isStayEligibleTier, resolveStayTrack } from '@/lib/stayRules'; // CHANGED: 스테이 협찬 진입 카드
+import type { Application, Campaign, ContentUpload, TierLevel, ChannelType, CampaignSortKey, ReviewStatus, StayCampaign } from '@/types';
 // CHANGED: 공통 상수를 constants.ts에서 import
 // CHANGED (2026-09-02): 회신 촉구는 '크리에이터확인중'인 건수에만 건다
 import { KAKAO_CHANNEL_URL, OFFER_STATUS_PENDING } from '@/lib/constants';
@@ -79,6 +80,8 @@ function DashboardContent() {
     const [profileLoaded, setProfileLoaded] = useState(false);
     // CHANGED (2026-09-02): offerCount에는 이미 수락한 `확정`도 섞여 있다. 회신 촉구는 이 값에만 건다.
     const [pendingOfferCount, setPendingOfferCount] = useState(0);
+    // CHANGED (2026-12-16): 스테이 협찬 진입 카드 — 아이콘·파트너만, 모집중 업체나 진행 중 신청이 있을 때만 보인다
+    const [stayTrack, setStayTrack] = useState<{ title: string; subtitle: string } | null>(null);
     // CHANGED: userRecordId 상태 제거 — API에서 JWT로 사용자 식별
     const [isCheckinModalOpen, setIsCheckinModalOpen] = useState(false);
     // CHANGED: 입실일 미등록 건수 — CTA 뱃지용. 모달을 열어야만 알 수 있던 '남은 할 일'을
@@ -247,6 +250,35 @@ function DashboardContent() {
             fetchCampaigns();
             fetchPendingCheckinCount();
         }
+    }, [userInfo]);
+
+    // CHANGED (2026-12-16): 스테이 협찬 진입 카드 상태. 자격 등급일 때만 호출한다.
+    //   실패하면 카드만 숨기고 로깅 — 프리미엄 협찬을 쓰러 온 사람에게 에러 배너를 띄우지 않는다 (offers 패칭과 같은 판단).
+    //   여기서 보는 tier는 JWT 값이라 7일 묵을 수 있다. 실제 자격은 /api/stay가 명단에서 다시 확인한다(403이면 카드 숨김).
+    useEffect(() => {
+        if (!userInfo || !isStayEligibleTier(userInfo.tier)) {
+            setStayTrack(null);
+            return;
+        }
+        let alive = true;
+        (async () => {
+            try {
+                const response = await fetch('/api/stay/campaigns');
+                if (!response.ok) {
+                    console.error('Failed to fetch stay campaigns:', response.status);
+                    if (alive) setStayTrack(null);
+                    return;
+                }
+                const data: { campaigns?: StayCampaign[]; myActiveCount?: number } = await response.json();
+                if (!alive) return;
+                const openCount = (data.campaigns ?? []).filter((campaign) => campaign.state === '모집중').length;
+                setStayTrack(resolveStayTrack({ tier: userInfo.tier, openCount, myActiveCount: data.myActiveCount ?? 0 }));
+            } catch (error) {
+                console.error('Failed to fetch stay campaigns', error);
+                if (alive) setStayTrack(null);
+            }
+        })();
+        return () => { alive = false; };
     }, [userInfo]);
 
     // CHANGED (지명형 1b): 받은 제안 수 — 제안받기 카드의 상태 소스.
@@ -442,6 +474,8 @@ function DashboardContent() {
                         profileLoaded={profileLoaded}
                         onApplyClick={handleApplyTrackClick}
                         onOfferClick={handleOfferTrackClick}
+                        stayTrack={stayTrack}
+                        onStayClick={() => router.push('/dashboard/stay')}
                     />
                 )}
 
