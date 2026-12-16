@@ -153,3 +153,31 @@ export const STAY_ERROR_STATUS: Record<StayApplyError, number> = {
     PENDING_EXISTS: 409,
 };
 
+
+/** throw된 메시지가 스테이 신청 에러 코드인지 — own property만 본다 (`in`은 'toString' 같은 프로토타입 키도 참). */
+export function isStayApplyError(message: string): message is StayApplyError {
+    return Object.prototype.hasOwnProperty.call(STAY_ERROR_STATUS, message);
+}
+
+/** 'YYYY-MM-DD' 형식이고 달력에 있는 날짜인지 (2027-02-29 같은 날짜는 거른다). */
+export function isValidYmd(value: unknown): value is string {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const [year, month, day] = value.split('-').map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+/** Airtable 레코드 ID 형식 — 라우트가 body의 ID를 lib로 넘기기 전에 거른다. */
+export function isAirtableRecordId(value: unknown): value is string {
+    return typeof value === 'string' && /^rec[A-Za-z0-9]{14}$/.test(value);
+}
+
+/** 아직 할 일이 남은 신청 수 (예약 전 · 방문 예정 중 콘텐츠 미제출). 대시보드 입구 카드 "내 스테이 신청 N건". */
+export function countStayActive(applications: { status: StayApplicationStatus; contentCount: number }[]): number {
+    return applications.filter((application) =>
+        (application.status === '예약 전' || application.status === '방문 예정') && application.contentCount === 0
+    ).length;
+}
+
+/** 취소·노쇼 건에 입실일 등록·취소를 시도했을 때 (INVALID_STATE, 409). */
+export const STAY_INVALID_STATE_MESSAGE = '이미 취소됐거나 처리가 끝난 신청이에요.';

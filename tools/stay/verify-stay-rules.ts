@@ -6,6 +6,7 @@
 import {
     isStayEligibleTier, resolveStayApplyBlock, resolveStayPostCheck, kstYmd, autoCancelDaysLeft,
     resolveStayStatusView, resolveStayTrack, STAY_ERROR_MESSAGES, STAY_ERROR_STATUS,
+    isStayApplyError, isValidYmd, isAirtableRecordId, countStayActive, STAY_INVALID_STATE_MESSAGE,
     STAY_AUTO_CANCEL_DAYS, STAY_AUTO_CANCEL_WARN_DAYS,
 } from '../../lib/stayRules';
 
@@ -117,6 +118,28 @@ check('문구 PENDING_EXISTS', STAY_ERROR_MESSAGES.PENDING_EXISTS, '먼저 신�
 check('상태 NOT_ELIGIBLE 403', STAY_ERROR_STATUS.NOT_ELIGIBLE, 403);
 check('상태 CAMPAIGN_FULL 409', STAY_ERROR_STATUS.CAMPAIGN_FULL, 409);
 check('상태 PENDING_EXISTS 409', STAY_ERROR_STATUS.PENDING_EXISTS, 409);
+
+// ── 라우트 입력 판정 ──
+check('에러 코드 인식', isStayApplyError('PENDING_EXISTS'), true);
+check('에러 코드 아님: 임의 문자열', isStayApplyError('INVALID_STATE'), false);
+check('에러 코드 아님: 프로토타입 키', isStayApplyError('toString'), false);
+check('에러 코드 아님: 빈 값', isStayApplyError(''), false);
+check('날짜 정상', isValidYmd('2027-01-20'), true);
+check('날짜 윤일', isValidYmd('2028-02-29'), true);
+check('날짜 없는 날', isValidYmd('2027-02-29'), false);
+check('날짜 형식 틀림', isValidYmd('2027-1-20'), false);
+check('날짜 시각 포함', isValidYmd('2027-01-20T00:00:00Z'), false);
+check('날짜 문자열 아님', isValidYmd(20270120), false);
+
+check('레코드 ID 정상', isAirtableRecordId('recbXJVMHqhGx9hqp'), true);
+check('레코드 ID 길이 틀림', isAirtableRecordId('recbXJVMHqhGx9hq'), false);
+check('레코드 ID 수식 주입', isAirtableRecordId("rec' OR 1=1 --xx"), false);
+check('레코드 ID 문자열 아님', isAirtableRecordId(null), false);
+const app = (status: '예약 전' | '방문 예정' | '취소' | '노쇼', contentCount = 0) => ({ status, contentCount });
+check('진행 중 신청 수: 예약 전·방문 예정만, 콘텐츠 낸 건 제외',
+    countStayActive([app('예약 전'), app('방문 예정'), app('방문 예정', 1), app('노쇼'), app('취소')]), 2);
+
+check('문구 INVALID_STATE', STAY_INVALID_STATE_MESSAGE, '이미 취소됐거나 처리가 끝난 신청이에요.');
 
 console.log(`\n${pass} pass, ${fail} fail`);
 if (fail > 0) process.exit(1);
