@@ -783,3 +783,14 @@ export interface AdminExtendResult {
     applied: boolean;
     verified: boolean;            // 적용 후 재조회 검증 통과 여부 (applied=true일 때만 의미)
 }
+
+// ──────────────────────────────────────────────
+// 스테이 협찬 (펜션·글램핑·카라반 — 업체 쿠폰 1장 = 무료 1박)
+// 스펙: docs/superpowers/specs/2026-12-16-stay-friendly-portal-design.md §7
+// ──────────────────────────────────────────────
+
+// CHANGED: 스테이 신청 상태 — Airtable 「스테이 신청」.상태 단일 선택값과 글자 그대로 일치
+export type StayApplicationStatus = '예약 전' | '방문 예정' | '취소' | '노쇼';
+
+// CHANGED: 포털 표시 상태 — 저장값(StayApplicationStatus)에서 입실일·콘텐츠 제출 여부로 파생
+export type StayStatusView = '예약 전' | '방문 예정' | '콘텐츠 대기' | '완료' | '노쇼';

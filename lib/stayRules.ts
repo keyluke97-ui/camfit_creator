@@ -1,0 +1,132 @@
+// stayRules.ts - 스테이 협찬 신청·표시 판정 (순수 함수)
+// ⚠️ **크리에이터에게 나가는 문구는 전부 이 파일에 있다.** 카피 수정은 여기서만 한다.
+// ⚠️ React·Airtable SDK에 의존하지 않는다 (tools/stay/verify-stay-rules.ts가 tsx로 직접 돌린다).
+// 스펙: docs/superpowers/specs/2026-12-16-stay-friendly-portal-design.md §9·§10
+
+import type { StayApplicationStatus, StayStatusView } from '@/types';
+
+export type StayApplyError =
+    | 'NOT_ELIGIBLE'
+    | 'CAMPAIGN_FULL'
+    | 'COUPON_NOT_FOUND'
+    | 'ALREADY_APPLIED'
+    | 'PENDING_EXISTS';
+
+/** 신청 후 이 일수 안에 입실일을 등록하지 않으면 자동 취소 (Airtable 자동화가 실행). */
+export const STAY_AUTO_CANCEL_DAYS = 7;
+/** 남은 일수가 이 값 이하일 때부터 카드에 D-N 경고를 띄운다 (= 신청 5일째). */
+export const STAY_AUTO_CANCEL_WARN_DAYS = 2;
+
+/** 스테이 협찬은 아이콘('3')·파트너('2')만. 라이징('1')·미지정은 목록·신청 모두 막는다. */
+export function isStayEligibleTier(tier: string | null | undefined): boolean {
+    return tier === '2' || tier === '3';
+}
+
+interface MyActiveApplication {
+    stayCampaignId: string;
+    status: StayApplicationStatus;
+}
+
+/**
+ * 신청 전 차단 판정. 순서가 곧 사용자에게 보일 사유의 우선순위다.
+ * 노쇼·직전 취소 이력은 여기서 보지 않는다 — 기록만 남기고 그로스가 건별로 판단 (12-16 결정).
+ */
+export function resolveStayApplyBlock(input: {
+    tier: string | null;
+    campaignState: '' | '모집중' | '마감';
+    couponCode: string;
+    stayCampaignId: string;
+    myActive: MyActiveApplication[];
+}): StayApplyError | null {
+    if (!isStayEligibleTier(input.tier)) return 'NOT_ELIGIBLE';
+    if (input.campaignState !== '모집중') return 'CAMPAIGN_FULL';
+    if (!input.couponCode.trim()) return 'COUPON_NOT_FOUND';
+    const live = input.myActive.filter((application) => application.status !== '취소');
+    if (live.some((application) => application.stayCampaignId === input.stayCampaignId)) return 'ALREADY_APPLIED';
+    if (live.some((application) => application.status === '예약 전')) return 'PENDING_EXISTS';
+    return null;
+}
+
+/**
+ * 생성 직후 재조회 결과로 내리는 판정. Airtable엔 트랜잭션이 없어
+ * 동시 신청(마지막 한 자리 / 같은 사람 연타)은 저장 후에야 드러난다. null이 아니면 방금 만든 레코드를 지운다.
+ */
+export function resolveStayPostCheck(input: {
+    remainingAfter: number;
+    mySameCampaignActiveCount: number;
+    myPendingCount: number;
+}): StayApplyError | null {
+    if (input.remainingAfter < 0) return 'CAMPAIGN_FULL';
+    if (input.mySameCampaignActiveCount > 1) return 'ALREADY_APPLIED';
+    if (input.myPendingCount > 1) return 'PENDING_EXISTS';
+    return null;
+}
+
+const KST_DATE = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Seoul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+});
+
+/** ISO 시각 → 한국 날짜 'YYYY-MM-DD'. 서버(Vercel)는 UTC라 toISOString().slice(0,10)을 쓰면 오전 9시 전 신청이 전날로 잡힌다. */
+export function kstYmd(iso: string): string {
+    return KST_DATE.format(new Date(iso));
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function ymdToUtcMs(ymd: string): number {
+    const [year, month, day] = ymd.split('-').map(Number);
+    return Date.UTC(year, month - 1, day);
+}
+
+/** 자동 취소까지 남은 날짜 수(KST 달력 기준). 신청 당일 7 → 7일째 0. 음수는 0으로. */
+export function autoCancelDaysLeft(appliedAtIso: string, nowIso: string): number {
+    const elapsedDays = Math.round((ymdToUtcMs(kstYmd(nowIso)) - ymdToUtcMs(kstYmd(appliedAtIso))) / DAY_MS);
+    return Math.max(0, STAY_AUTO_CANCEL_DAYS - elapsedDays);
+}
+
+/** 저장 상태 → 화면 표시 상태. '취소'는 내 신청 목록에서 빠지므로 호출 대상이 아니다. */
+export function resolveStayStatusView(input: {
+    status: StayApplicationStatus;
+    checkInDate: string;
+    contentCount: number;
+    todayYmd: string;
+}): StayStatusView {
+    if (input.status === '노쇼') return '노쇼';
+    if (input.contentCount > 0) return '완료';
+    if (input.status === '방문 예정' && input.checkInDate && input.checkInDate < input.todayYmd) return '콘텐츠 대기';
+    return input.status === '방문 예정' ? '방문 예정' : '예약 전';
+}
+
+/** 대시보드 3번째 진입 카드. 모집도 내 신청도 없으면 카드를 숨긴다 (빈 카드로 실망시키지 않기). */
+export function resolveStayTrack(input: {
+    tier: string | null;
+    openCount: number;
+    myActiveCount: number;
+}): { title: string; subtitle: string } | null {
+    if (!isStayEligibleTier(input.tier)) return null;
+    if (input.openCount === 0 && input.myActiveCount === 0) return null;
+    const subtitle = input.openCount > 0
+        ? `펜션·글램핑 1박 무료 · ${input.openCount}곳 모집중`
+        : `내 스테이 신청 ${input.myActiveCount}건`;
+    return { title: '스테이 협찬', subtitle };
+}
+
+export const STAY_ERROR_MESSAGES: Record<StayApplyError, string> = {
+    NOT_ELIGIBLE: '스테이 협찬은 아이콘·파트너 등급만 신청할 수 있어요.',
+    CAMPAIGN_FULL: '모집이 마감됐어요.',
+    COUPON_NOT_FOUND: '쿠폰을 준비하고 있어요. 잠시 후 다시 시도해 주세요.',
+    ALREADY_APPLIED: '이미 신청한 업체예요. 내 스테이 신청에서 코드를 확인해 주세요.',
+    PENDING_EXISTS: '먼저 신청한 업체의 입실일을 등록해 주세요.',
+};
+
+export const STAY_ERROR_STATUS: Record<StayApplyError, number> = {
+    NOT_ELIGIBLE: 403,
+    CAMPAIGN_FULL: 409,
+    COUPON_NOT_FOUND: 409,
+    ALREADY_APPLIED: 409,
+    PENDING_EXISTS: 409,
+};
+
