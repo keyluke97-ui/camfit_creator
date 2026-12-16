@@ -7,6 +7,7 @@ import {
     isStayEligibleTier, resolveStayApplyBlock, resolveStayPostCheck, kstYmd, autoCancelDaysLeft,
     resolveStayStatusView, resolveStayTrack, STAY_ERROR_MESSAGES, STAY_ERROR_STATUS,
     isStayApplyError, isValidYmd, isAirtableRecordId, countStayActive, STAY_INVALID_STATE_MESSAGE,
+    STAY_NOTICE_LINES, STAY_APPLY_CONFIRMS, STAY_CODE_HINT, STAY_CANCEL_REASONS, stayAutoCancelWarning, stayDiscountLabel,
     STAY_AUTO_CANCEL_DAYS, STAY_AUTO_CANCEL_WARN_DAYS,
 } from '../../lib/stayRules';
 
@@ -140,6 +141,22 @@ check('진행 중 신청 수: 예약 전·방문 예정만, 콘텐츠 낸 건 �
     countStayActive([app('예약 전'), app('방문 예정'), app('방문 예정', 1), app('노쇼'), app('취소')]), 2);
 
 check('문구 INVALID_STATE', STAY_INVALID_STATE_MESSAGE, '이미 취소됐거나 처리가 끝난 신청이에요.');
+
+// ── 화면 고정 문구 ──
+check('안내 3줄', STAY_NOTICE_LINES, ['노쇼·직전 취소 1회 = 다음 신청 제한', '예약 요청사항에 [캠핏 인플루언서 협찬] 필수', '추가 인원·바비큐 등은 현장 결제']);
+check('모달 확인 3개', STAY_APPLY_CONFIRMS, [
+    '퇴실 후 14일 안에 콘텐츠를 올리고 포털에 제출할게요.',
+    '노쇼·직전 취소(입실 3일 전부터) 1회면 다음 신청이 제한돼요.',
+    '예약 요청사항에 [캠핏 인플루언서 협찬]을 꼭 적을게요.',
+]);
+check('코드 아래 안내', STAY_CODE_HINT, '7일 안에 입실일을 등록해 주세요. 등록하지 않으면 자동 취소돼요.');
+check('D-N 3일 남음은 경고 없음', stayAutoCancelWarning(3), null);
+check('D-N 2일', stayAutoCancelWarning(2), 'D-2 안에 입실일을 등록하지 않으면 자동 취소돼요');
+check('D-N 1일', stayAutoCancelWarning(1), 'D-1 안에 입실일을 등록하지 않으면 자동 취소돼요');
+check('D-N 당일', stayAutoCancelWarning(0), '오늘 입실일을 등록하지 않으면 자동 취소돼요');
+check('할인 주말 개방', stayDiscountLabel(true), '평일·주말 1박 100%');
+check('할인 평일만', stayDiscountLabel(false), '평일 1박 100%');
+check('취소 사유 마지막은 기타', STAY_CANCEL_REASONS[STAY_CANCEL_REASONS.length - 1], '기타');
 
 console.log(`\n${pass} pass, ${fail} fail`);
 if (fail > 0) process.exit(1);

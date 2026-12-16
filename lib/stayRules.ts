@@ -181,3 +181,37 @@ export function countStayActive(applications: { status: StayApplicationStatus; c
 
 /** 취소·노쇼 건에 입실일 등록·취소를 시도했을 때 (INVALID_STATE, 409). */
 export const STAY_INVALID_STATE_MESSAGE = '이미 취소됐거나 처리가 끝난 신청이에요.';
+
+// ── 스테이 페이지 고정 문구 (스펙 §9, 12-16 결정) ──
+
+/** 페이지 상단 안내. "다음 신청 제한" 문구는 유지 — 실제 차단은 없고 그로스가 건별 판단 (12-16 결정). */
+export const STAY_NOTICE_LINES = [
+    '노쇼·직전 취소 1회 = 다음 신청 제한',
+    '예약 요청사항에 [캠핏 인플루언서 협찬] 필수',
+    '추가 인원·바비큐 등은 현장 결제',
+] as const;
+
+/** 신청 모달 확인 3개 — 전부 체크해야 쿠폰 받기가 열린다. */
+export const STAY_APPLY_CONFIRMS = [
+    '퇴실 후 14일 안에 콘텐츠를 올리고 포털에 제출할게요.',
+    '노쇼·직전 취소(입실 3일 전부터) 1회면 다음 신청이 제한돼요.',
+    '예약 요청사항에 [캠핏 인플루언서 협찬]을 꼭 적을게요.',
+] as const;
+
+/** 쿠폰코드 아래 안내. */
+export const STAY_CODE_HINT = `${STAY_AUTO_CANCEL_DAYS}일 안에 입실일을 등록해 주세요. 등록하지 않으면 자동 취소돼요.`;
+
+/** 본인 취소 사유 선택지 — Airtable `취소 사유`에 그대로 저장된다. */
+export const STAY_CANCEL_REASONS = ['일정이 바뀌었어요', '원하는 날짜에 객실이 없어요', '개인 사정이 생겼어요', '기타'] as const;
+
+/** 예약 전 카드의 자동 취소 경고. 남은 일수가 STAY_AUTO_CANCEL_WARN_DAYS 이하일 때만, 당일(0)은 "오늘". */
+export function stayAutoCancelWarning(daysLeft: number): string | null {
+    if (daysLeft > STAY_AUTO_CANCEL_WARN_DAYS) return null;
+    if (daysLeft <= 0) return '오늘 입실일을 등록하지 않으면 자동 취소돼요';
+    return `D-${daysLeft} 안에 입실일을 등록하지 않으면 자동 취소돼요`;
+}
+
+/** 업체 카드 할인 표기 — 쿠폰 1장 = 1박 무료. 주말 100% 개방 업체만 주말 포함. */
+export function stayDiscountLabel(weekendOpen: boolean): string {
+    return weekendOpen ? '평일·주말 1박 100%' : '평일 1박 100%';
+}
