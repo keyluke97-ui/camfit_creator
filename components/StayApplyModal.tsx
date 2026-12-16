@@ -128,6 +128,8 @@ export default function StayApplyModal({ campaign, onClose, onApplied }: StayApp
                         >
                             {isSubmitting ? '쿠폰 받는 중...' : '쿠폰 받기'}
                         </button>
+                        {/* CHANGED (2026-12-16 최종 리뷰 M7): 스펙 §6③ — 7일 규칙은 쿠폰 받기 "아래"에서, 받기 전에 알려준다 */}
+                        <p className="text-xs text-ink2 text-center">{STAY_CODE_HINT}</p>
                     </div>
                 )}
             </div>

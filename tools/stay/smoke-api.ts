@@ -72,6 +72,7 @@ async function readOnlyChecks() {
     // 입력 검증 → 400 (lib 호출 전이라 쓰기 없음)
     check('신청 ID 형식 400', (await call('POST', '/api/stay/apply', tokenA, { stayCampaignId: "x' OR 1" })).status, 400);
     check('입실일 없는 날 400', (await call('PATCH', '/api/stay/applications/checkin', tokenA, { applicationId: FAKE_ID, checkInDate: '2027-02-29', room: '101' })).status, 400);
+    check('지난 날짜 입실일 400', (await call('PATCH', '/api/stay/applications/checkin', tokenA, { applicationId: FAKE_ID, checkInDate: '2026-01-01', room: '101' })).status, 400); // 최종 리뷰 M4
     check('객실 빈 값 400', (await call('PATCH', '/api/stay/applications/checkin', tokenA, { applicationId: FAKE_ID, checkInDate: '2027-02-01', room: '  ' })).status, 400);
     check('취소 ID 형식 400', (await call('PATCH', '/api/stay/applications/status', tokenA, { applicationId: 'abc' })).status, 400);
 

@@ -12,8 +12,14 @@ export type StayApplyError =
     | 'ALREADY_APPLIED'
     | 'PENDING_EXISTS';
 
-/** 신청 후 이 일수 안에 입실일을 등록하지 않으면 자동 취소 (Airtable 자동화가 실행). */
+/** 신청 후 이 일수 안에 입실일을 등록하지 않으면 자동 취소 (Airtable 자동화가 실행). 신청일+7일이 마지막 등록일(D-0). */
 export const STAY_AUTO_CANCEL_DAYS = 7;
+/**
+ * CHANGED (2026-12-16 최종 리뷰 I2): Airtable 자동 취소 자동화(매일 00:30 KST)의 필터 `신청 시각 ≤ N일 전`의 N.
+ * 마지막 등록일(D-0) 하루가 끝난 다음 날 실행에서 취소되도록 STAY_AUTO_CANCEL_DAYS + 1.
+ * ⚠️ 자동화 「스테이 신청 — 7일 미등록 자동 취소」의 필터 일수와 반드시 같아야 한다 — 바꾸면 둘 다 바꾼다.
+ */
+export const STAY_AUTO_CANCEL_FILTER_DAYS_AGO = STAY_AUTO_CANCEL_DAYS + 1;
 /** 남은 일수가 이 값 이하일 때부터 카드에 D-N 경고를 띄운다 (= 신청 5일째). */
 export const STAY_AUTO_CANCEL_WARN_DAYS = 2;
 
@@ -104,10 +110,20 @@ function ymdToUtcMs(ymd: string): number {
     return Date.UTC(year, month - 1, day);
 }
 
-/** 자동 취소까지 남은 날짜 수(KST 달력 기준). 신청 당일 7 → 7일째 0. 음수는 0으로. */
+/** 신청일부터 지난 날짜 수(KST 달력 기준). 신청 당일 0. */
+function kstElapsedDays(appliedAtIso: string, nowIso: string): number {
+    return Math.round((ymdToUtcMs(kstYmd(nowIso)) - ymdToUtcMs(kstYmd(appliedAtIso))) / DAY_MS);
+}
+
+/** 입실일 등록 마감까지 남은 날짜 수(KST 달력 기준). 신청 당일 7 → 7일째 0(오늘이 마지막 날). 음수는 0으로. */
 export function autoCancelDaysLeft(appliedAtIso: string, nowIso: string): number {
-    const elapsedDays = Math.round((ymdToUtcMs(kstYmd(nowIso)) - ymdToUtcMs(kstYmd(appliedAtIso))) / DAY_MS);
-    return Math.max(0, STAY_AUTO_CANCEL_DAYS - elapsedDays);
+    // CHANGED (2026-12-16 최종 리뷰 I2): 경과 일수 계산을 kstElapsedDays로 분리 — 자동 취소 판정과 같은 기준을 쓴다
+    return Math.max(0, STAY_AUTO_CANCEL_DAYS - kstElapsedDays(appliedAtIso, nowIso));
+}
+
+/** Airtable 자동 취소 자동화가 이 시각에 실행되면 취소할 신청인지 (필터 `신청 시각 ≤ N일 전`의 코드 쪽 거울). */
+export function isStayAutoCancelDue(appliedAtIso: string, nowIso: string): boolean {
+    return kstElapsedDays(appliedAtIso, nowIso) >= STAY_AUTO_CANCEL_FILTER_DAYS_AGO;
 }
 
 /** 저장 상태 → 화면 표시 상태. '취소'는 내 신청 목록에서 빠지므로 호출 대상이 아니다. */
@@ -123,13 +139,19 @@ export function resolveStayStatusView(input: {
     return input.status === '방문 예정' ? '방문 예정' : '예약 전';
 }
 
-/** 대시보드 3번째 진입 카드. 모집도 내 신청도 없으면 카드를 숨긴다 (빈 카드로 실망시키지 않기). */
+/**
+ * 대시보드 3번째 진입 카드. 모집도 내 신청도 없으면 카드를 숨긴다 (빈 카드로 실망시키지 않기).
+ * 자격 등급이 아니어도(강등) 진행 중 신청이 있으면 "내 스테이 신청 N건"으로 남긴다 — 코드 확인·입실일·취소는 계속돼야 한다.
+ */
 export function resolveStayTrack(input: {
     tier: string | null;
     openCount: number;
     myActiveCount: number;
 }): { title: string; subtitle: string } | null {
-    if (!isStayEligibleTier(input.tier)) return null;
+    // CHANGED (2026-12-16 최종 리뷰 I1): 강등돼도 진행 중 신청이 있으면 카드 유지 (모집 목록 문구는 자격 등급만)
+    if (!isStayEligibleTier(input.tier)) {
+        return input.myActiveCount > 0 ? { title: '스테이 협찬', subtitle: `내 스테이 신청 ${input.myActiveCount}건` } : null;
+    }
     if (input.openCount === 0 && input.myActiveCount === 0) return null;
     const subtitle = input.openCount > 0
         ? `펜션·글램핑 1박 무료 · ${input.openCount}곳 모집중`
@@ -166,6 +188,16 @@ export function isValidYmd(value: unknown): value is string {
     const date = new Date(Date.UTC(year, month - 1, day));
     return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
+
+/**
+ * 입실일로 받을 수 있는 날짜인지 — 달력에 있고 오늘(KST) 이후.
+ * 지난 날짜를 받으면 카드가 곧바로 '콘텐츠 대기'로 넘어가 변경·취소 버튼이 사라진다 (최종 리뷰 M4).
+ */
+export function isStayCheckInDateAllowed(value: unknown, todayYmd: string): value is string {
+    return isValidYmd(value) && value >= todayYmd;
+}
+
+export const STAY_PAST_CHECKIN_MESSAGE = '입실일은 오늘이나 그 이후 날짜로 골라 주세요.';
 
 /** Airtable 레코드 ID 형식 — 라우트가 body의 ID를 lib로 넘기기 전에 거른다. */
 export function isAirtableRecordId(value: unknown): value is string {

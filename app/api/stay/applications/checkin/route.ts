@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { jwtVerify } from 'jose';
 import { updateStayCheckin, verifyStayApplicationOwnership } from '@/lib/airtable';
-import { isAirtableRecordId, isValidYmd, STAY_INVALID_STATE_MESSAGE } from '@/lib/stayRules';
+import { isAirtableRecordId, isValidYmd, isStayCheckInDateAllowed, kstYmd, STAY_INVALID_STATE_MESSAGE, STAY_PAST_CHECKIN_MESSAGE } from '@/lib/stayRules';
 
 // CHANGED: 스테이 협찬 신규 라우트 — 미들웨어 밖(/api/**)이라 여기서 JWT를 직접 검증한다
 if (!process.env.NEXTAUTH_SECRET) {
@@ -41,6 +41,10 @@ export async function PATCH(request: NextRequest) {
         const room = typeof body?.room === 'string' ? body.room.trim() : '';
         if (!isAirtableRecordId(applicationId) || !isValidYmd(checkInDate) || !room || room.length > ROOM_MAX_LENGTH) {
             return NextResponse.json({ error: '입실일과 객실을 확인해 주세요.' }, { status: 400 });
+        }
+        // CHANGED (2026-12-16 최종 리뷰 M4): 지난 날짜 입실일 거부 — 받으면 카드가 곧바로 '콘텐츠 대기'가 돼 변경·취소가 막힌다
+        if (!isStayCheckInDateAllowed(checkInDate, kstYmd(new Date().toISOString()))) {
+            return NextResponse.json({ error: STAY_PAST_CHECKIN_MESSAGE }, { status: 400 });
         }
 
         if (!(await verifyStayApplicationOwnership(applicationId, creatorId))) {

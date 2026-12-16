@@ -9,6 +9,7 @@ import {
     isStayApplyError, isValidYmd, isAirtableRecordId, countStayActive, STAY_INVALID_STATE_MESSAGE,
     STAY_NOTICE_LINES, STAY_APPLY_CONFIRMS, STAY_CODE_HINT, STAY_CANCEL_REASONS, stayAutoCancelWarning, stayDiscountLabel,
     STAY_AUTO_CANCEL_DAYS, STAY_AUTO_CANCEL_WARN_DAYS,
+    STAY_AUTO_CANCEL_FILTER_DAYS_AGO, isStayAutoCancelDue, isStayCheckInDateAllowed, STAY_PAST_CHECKIN_MESSAGE,
 } from '../../lib/stayRules';
 
 let pass = 0;
@@ -157,6 +158,24 @@ check('D-N 당일', stayAutoCancelWarning(0), '오늘 입실일을 등록하지 
 check('할인 주말 개방', stayDiscountLabel(true), '평일·주말 1박 100%');
 check('할인 평일만', stayDiscountLabel(false), '평일 1박 100%');
 check('취소 사유 마지막은 기타', STAY_CANCEL_REASONS[STAY_CANCEL_REASONS.length - 1], '기타');
+
+// ── 최종 리뷰 픽스 (2026-12-16) ──
+// I1: 강등돼도 진행 중 신청이 있으면 대시보드 카드로 들어갈 수 있어야 한다 (코드·입실일·취소 관리)
+check('강등 + 진행 중 신청 → 카드', resolveStayTrack({ tier: '1', openCount: 3, myActiveCount: 1 }), { title: '스테이 협찬', subtitle: '내 스테이 신청 1건' });
+check('등급 모름 + 진행 중 신청 → 카드', resolveStayTrack({ tier: null, openCount: 0, myActiveCount: 2 }), { title: '스테이 협찬', subtitle: '내 스테이 신청 2건' });
+// I2: Airtable 자동 취소(매일 00:30 KST, 신청 시각 ≤ N일 전)와 포털 D-N이 한 규칙 — 마감일(+7) 하루는 살아 있다
+check('자동 취소 필터 일수 = 마감일 다음 날', STAY_AUTO_CANCEL_FILTER_DAYS_AGO, 8);
+check('마감일(+7) 23:59 KST는 D-0', autoCancelDaysLeft('2026-12-16T05:00:00Z', '2026-12-23T23:59:00+09:00'), 0);
+check('마감일(+7) 23:59 KST는 아직 취소 대상 아님', isStayAutoCancelDue('2026-12-16T05:00:00Z', '2026-12-23T23:59:00+09:00'), false);
+check('다음 날 00:30 KST 자동화 실행 시 취소 대상', isStayAutoCancelDue('2026-12-16T05:00:00Z', '2026-12-24T00:30:00+09:00'), true);
+check('KST 00:10 신청(UTC로는 전날)은 KST 날짜 기준 — 12-24엔 아직', isStayAutoCancelDue('2026-12-16T15:10:00Z', '2026-12-24T00:30:00+09:00'), false);
+check('KST 00:10 신청은 12-25 00:30에 취소', isStayAutoCancelDue('2026-12-16T15:10:00Z', '2026-12-25T00:30:00+09:00'), true);
+// M4(상향): 지난 날짜 입실일은 받지 않는다 — 잘못 고르면 콘텐츠 대기로 넘어가 변경·취소가 막힌다
+check('지난 날 입실일 거부', isStayCheckInDateAllowed('2026-12-15', '2026-12-16'), false);
+check('오늘 입실일 허용', isStayCheckInDateAllowed('2026-12-16', '2026-12-16'), true);
+check('미래 입실일 허용', isStayCheckInDateAllowed('2027-01-20', '2026-12-16'), true);
+check('없는 날짜 거부', isStayCheckInDateAllowed('2027-02-29', '2026-12-16'), false);
+check('문구 지난 입실일', STAY_PAST_CHECKIN_MESSAGE, '입실일은 오늘이나 그 이후 날짜로 골라 주세요.');
 
 console.log(`\n${pass} pass, ${fail} fail`);
 if (fail > 0) process.exit(1);

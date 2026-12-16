@@ -129,6 +129,7 @@ export default function StayApplicationCard({ application, todayYmd, nowIso, onC
                             입실일
                             <input
                                 type="date"
+                                min={todayYmd} // CHANGED (2026-12-16 최종 리뷰 M4): 지난 날짜는 고를 수 없게 (서버도 400)
                                 value={checkInDate}
                                 onChange={(event) => setCheckInDate(event.target.value)}
                                 className="w-full h-10 bg-card border border-line rounded-lg px-3 text-ink text-sm focus:border-brand outline-none"

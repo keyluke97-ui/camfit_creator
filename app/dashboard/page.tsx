@@ -24,8 +24,8 @@ import { readSeen, unseenIds } from '@/lib/offerSeen';
 // CHANGED (2026-09-02): 협찬 2분기 진입 카드 — 프로필·제안 배너를 대체한다
 import SponsorshipTracks from '@/components/SponsorshipTracks';
 import type { ApplyTrackDestination, OfferTrackDestination } from '@/lib/sponsorshipTrackRules';
-import { isStayEligibleTier, resolveStayTrack } from '@/lib/stayRules'; // CHANGED: 스테이 협찬 진입 카드
-import type { Application, Campaign, ContentUpload, TierLevel, ChannelType, CampaignSortKey, ReviewStatus, StayCampaign } from '@/types';
+import { countStayActive, isStayEligibleTier, resolveStayTrack } from '@/lib/stayRules'; // CHANGED: 스테이 협찬 진입 카드 (+ 강등 시 내 신청 카드)
+import type { Application, Campaign, ContentUpload, TierLevel, ChannelType, CampaignSortKey, ReviewStatus, StayApplication, StayCampaign } from '@/types';
 // CHANGED: 공통 상수를 constants.ts에서 import
 // CHANGED (2026-09-02): 회신 촉구는 '크리에이터확인중'인 건수에만 건다
 import { KAKAO_CHANNEL_URL, OFFER_STATUS_PENDING } from '@/lib/constants';
@@ -252,27 +252,43 @@ function DashboardContent() {
         }
     }, [userInfo]);
 
-    // CHANGED (2026-12-16): 스테이 협찬 진입 카드 상태. 자격 등급일 때만 호출한다.
+    // CHANGED (2026-12-16): 스테이 협찬 진입 카드 상태.
     //   실패하면 카드만 숨기고 로깅 — 프리미엄 협찬을 쓰러 온 사람에게 에러 배너를 띄우지 않는다 (offers 패칭과 같은 판단).
-    //   여기서 보는 tier는 JWT 값이라 7일 묵을 수 있다. 실제 자격은 /api/stay가 명단에서 다시 확인한다(403이면 카드 숨김).
+    //   여기서 보는 tier는 JWT 값이라 7일 묵을 수 있다. 실제 자격은 /api/stay가 명단에서 다시 확인한다.
+    // CHANGED (2026-12-16 최종 리뷰 I1): 자격 등급이 아니거나(JWT) 목록이 403(명단상 강등)이면 내 신청만 본다 —
+    //   진행 중 신청이 있으면 "내 스테이 신청 N건" 카드를 남겨 코드 확인·입실일·취소로 들어갈 길을 지킨다.
     useEffect(() => {
-        if (!userInfo || !isStayEligibleTier(userInfo.tier)) {
+        if (!userInfo) {
             setStayTrack(null);
             return;
         }
         let alive = true;
         (async () => {
             try {
-                const response = await fetch('/api/stay/campaigns');
-                if (!response.ok) {
-                    console.error('Failed to fetch stay campaigns:', response.status);
+                if (isStayEligibleTier(userInfo.tier)) {
+                    const response = await fetch('/api/stay/campaigns');
+                    if (response.ok) {
+                        const data: { campaigns?: StayCampaign[]; myActiveCount?: number } = await response.json();
+                        if (!alive) return;
+                        const openCount = (data.campaigns ?? []).filter((campaign) => campaign.state === '모집중').length;
+                        setStayTrack(resolveStayTrack({ tier: userInfo.tier, openCount, myActiveCount: data.myActiveCount ?? 0 }));
+                        return;
+                    }
+                    if (response.status !== 403) {
+                        console.error('Failed to fetch stay campaigns:', response.status);
+                        if (alive) setStayTrack(null);
+                        return;
+                    }
+                }
+                const myResponse = await fetch('/api/stay/applications/my');
+                if (!myResponse.ok) {
+                    console.error('Failed to fetch my stay applications:', myResponse.status);
                     if (alive) setStayTrack(null);
                     return;
                 }
-                const data: { campaigns?: StayCampaign[]; myActiveCount?: number } = await response.json();
+                const myData: { applications?: StayApplication[] } = await myResponse.json();
                 if (!alive) return;
-                const openCount = (data.campaigns ?? []).filter((campaign) => campaign.state === '모집중').length;
-                setStayTrack(resolveStayTrack({ tier: userInfo.tier, openCount, myActiveCount: data.myActiveCount ?? 0 }));
+                setStayTrack(resolveStayTrack({ tier: null, openCount: 0, myActiveCount: countStayActive(myData.applications ?? []) }));
             } catch (error) {
                 console.error('Failed to fetch stay campaigns', error);
                 if (alive) setStayTrack(null);
