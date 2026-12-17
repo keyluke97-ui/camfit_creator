@@ -831,6 +831,7 @@ export interface AirtableStayCampaignRecord {
         '지역'?: string;
         'MD이름'?: string;
         '숙소 유형'?: string;
+        '숙소 유형 (구·수동)'?: string; // CHANGED (2026-12-17): 동기화 전환 중 임시 — 동기화 확인 후 제거
         '주말 100% 개방'?: string;
         '협찬 종료일'?: string;
         '쿠폰코드'?: string;

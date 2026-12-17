@@ -2926,8 +2926,9 @@ export async function extendCampaignDeadline(
 // 판정 규칙은 lib/stayRules.ts — 여기선 읽고 쓰기만 한다.
 // ──────────────────────────────────────────────
 
-// 목록에 실어도 되는 칸만 읽는다. 쿠폰코드는 여기 넣지 않는다 (신청 전 노출 금지).
-const STAY_CAMPAIGN_LIST_FIELDS = ['업체명', '지역', '숙소 유형', '주말 100% 개방', '협찬 종료일', '남은 자리', '포털 상태'];
+// CHANGED (2026-12-17): 칸 목록(fields) 지정 제거 — 지정한 칸 하나라도 없으면 Airtable이 조회 전체를 422로 거절하고,
+//   getStayCampaigns는 빈 배열을 돌려 목록·대시보드 카드가 조용히 사라진다(숙소 유형 동기화 전환 중 실측).
+//   쿠폰코드는 mapStayCampaignRecord가 고른 칸만 응답에 싣는 것으로 막는다 (smoke-read 「목록 응답에 쿠폰코드 없음」).
 
 /** lookup·동기화 값은 배열·문자열·숫자가 섞여 온다 → 첫 값을 문자열로. */
 function firstValue(value: unknown): string {
@@ -2943,7 +2944,8 @@ function mapStayCampaignRecord(record: AirtableStayCampaignRecord): StayCampaign
         id: record.id,
         name: firstValue(record.fields['업체명']),
         region: firstValue(record.fields['지역']),
-        stayType: firstValue(record.fields['숙소 유형']),
+        // CHANGED (2026-12-17): 영업 베이스 동기화 「숙소 유형」이 붙기 전까지 옛 수동 칸을 대신 읽는다 (동기화 확인 후 옛 칸과 함께 제거)
+        stayType: firstValue(record.fields['숙소 유형']) || firstValue(record.fields['숙소 유형 (구·수동)']),
         weekendOpen: firstValue(record.fields['주말 100% 개방']) === '열기',
         endDate: firstValue(record.fields['협찬 종료일']).trim(),
         remaining: Number(record.fields['남은 자리'] ?? 0),
@@ -2960,7 +2962,6 @@ export async function getStayCampaigns(): Promise<StayCampaign[]> {
         const records = await stayCampaignTable()
             .select({
                 filterByFormula: `OR({포털 상태} = '모집중', {포털 상태} = '마감')`,
-                fields: STAY_CAMPAIGN_LIST_FIELDS,
             })
             .all();
         const campaigns = records
