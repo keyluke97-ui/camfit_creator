@@ -2,7 +2,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import type { SponsorshipType, ChannelType } from '@/types';
+import type { SponsorshipType, ChannelType, StayApplication } from '@/types'; // CHANGED (2026-12-16): StayApplication
 // CHANGED: 안심취소 리워드(트랙 A 파일럿) 설정값
 import { SAFE_CANCEL_CHECKLIST, getApplicableSafeCancelChecklist } from '@/lib/safeCancelReward';
 import type { SafeCancelChecklistKey, SafeCancelParticipationType } from '@/lib/safeCancelReward';
@@ -62,6 +62,11 @@ export default function ContentSubmitModal({
     const [selectedCampaign, setSelectedCampaign] = useState<SelectOption | null>(null);
     const [isCampaignDropdownOpen, setIsCampaignDropdownOpen] = useState(false);
 
+    // CHANGED (2026-12-16): 스테이 협찬 필드 — 입실일을 등록했고(방문 예정) 아직 콘텐츠를 안 낸 내 신청만
+    const [stayOptions, setStayOptions] = useState<SelectOption[]>([]);
+    const [selectedStayId, setSelectedStayId] = useState('');
+    const [stayLoading, setStayLoading] = useState(false);
+
     // CHANGED: 안심취소 리워드 참여 필드
     const [safeCancelEnabled, setSafeCancelEnabled] = useState(false);
     const [safeCancelChecklist, setSafeCancelChecklist] = useState(EMPTY_SAFE_CANCEL_CHECKLIST);
@@ -90,6 +95,8 @@ export default function ContentSubmitModal({
             setCampaignSearch('');
             setCampaignOptions([]);
             setSelectedCampaign(null);
+            setStayOptions([]); // CHANGED (2026-12-16): 스테이 협찬 리셋
+            setSelectedStayId('');
             setSafeCancelEnabled(false); // CHANGED: 안심취소 리워드 리셋
             setSafeCancelChecklist(EMPTY_SAFE_CANCEL_CHECKLIST);
             setParticipationType(null);
@@ -121,6 +128,32 @@ export default function ContentSubmitModal({
     }, [accommodationSearch, sponsorshipType]);
 
     // CHANGED: 캠페인 검색 — 본인 신청 캠페인만, 포커스 시 전체 로드 (개수가 적으므로)
+    // CHANGED (2026-12-16): 스테이 협찬 선택지 — 내 신청 중 방문 예정 · 콘텐츠 미제출 건
+    useEffect(() => {
+        if (sponsorshipType !== '스테이 협찬') return;
+        let alive = true;
+        (async () => {
+            setStayLoading(true);
+            try {
+                const response = await fetch('/api/stay/applications/my');
+                if (!response.ok) {
+                    console.error('Failed to fetch stay applications:', response.status);
+                    return;
+                }
+                const data: { applications?: StayApplication[] } = await response.json();
+                if (!alive) return;
+                setStayOptions((data.applications ?? [])
+                    .filter((application) => application.status === '방문 예정' && application.contentCount === 0)
+                    .map((application) => ({ id: application.id, name: `${application.campaignName} · ${application.checkInDate}` })));
+            } catch (fetchError) {
+                console.error('Failed to fetch stay applications', fetchError);
+            } finally {
+                if (alive) setStayLoading(false);
+            }
+        })();
+        return () => { alive = false; };
+    }, [sponsorshipType]);
+
     useEffect(() => {
         if (sponsorshipType !== '프리미엄 협찬') return;
         const timer = setTimeout(async () => {
@@ -182,6 +215,11 @@ export default function ContentSubmitModal({
             setError('프리미엄 협찬 캠핑장을 선택해주세요.');
             return;
         }
+        // CHANGED (2026-12-16): 스테이 협찬 신청 선택 필수
+        if (sponsorshipType === '스테이 협찬' && !selectedStayId) {
+            setError('다녀온 스테이 신청을 선택해주세요.');
+            return;
+        }
         // CHANGED: 안심취소 리워드 참여 시 참여 유형 · 체크리스트 검증 (채널 무관 — 링크 형식 제한 없음)
         if (safeCancelEnabled) {
             if (participationType === null) {
@@ -211,6 +249,7 @@ export default function ContentSubmitModal({
                     camfitLoungeUrl: camfitLoungeUrl || undefined,
                     officialCollabRequest: officialCollabRequest && collabConfirmed, // CHANGED: 서브 확인까지 체크해야 true
                     premiumCampaignRecordId: selectedCampaign?.id,
+                    stayApplicationRecordId: sponsorshipType === '스테이 협찬' ? selectedStayId : undefined, // CHANGED (2026-12-16)
                     // CHANGED: 안심취소 리워드 — 토글 ON일 때만 전송
                     safeCancelReward: safeCancelEnabled
                         ? { checklist: safeCancelChecklist, participationType }
@@ -269,7 +308,8 @@ export default function ContentSubmitModal({
                                 협찬의 종류를 골라주세요 <span className="text-red-500">*</span>
                             </label>
                             <div className="flex gap-2">
-                                {(['캠핑장 예약', '프리미엄 협찬'] as SponsorshipType[]).map((type) => (
+                                {/* CHANGED (2026-12-16): 스테이 협찬 추가 — 3개 */}
+                                {(['캠핑장 예약', '프리미엄 협찬', '스테이 협찬'] as SponsorshipType[]).map((type) => (
                                     <button
                                         key={type}
                                         onClick={() => {
@@ -277,6 +317,7 @@ export default function ContentSubmitModal({
                                             setError('');
                                             setSelectedAccommodation(null);
                                             setSelectedCampaign(null);
+                                            setSelectedStayId(''); // CHANGED (2026-12-16)
                                             setAccommodationSearch('');
                                             setCampaignSearch('');
                                         }}
@@ -436,6 +477,39 @@ export default function ContentSubmitModal({
                                 </div>
 
                             </>
+                        )}
+
+                        {/* CHANGED (2026-12-16): ── 스테이 협찬 조건부 필드 ── 선택지가 몇 개 안 돼 검색 없이 목록으로 */}
+                        {sponsorshipType === '스테이 협찬' && (
+                            <div className="mb-4">
+                                <p className="block text-sm font-medium text-ink mb-2">
+                                    다녀온 스테이 <span className="text-red-500">*</span>
+                                </p>
+                                {stayLoading ? (
+                                    <p className="text-xs text-ink3">불러오는 중...</p>
+                                ) : stayOptions.length === 0 ? (
+                                    <p className="text-xs text-ink2 bg-subtle rounded-lg px-3 py-3">입실일을 등록한 스테이 신청이 없어요.</p>
+                                ) : (
+                                    <div role="radiogroup" aria-label="다녀온 스테이" className="flex flex-col gap-1.5">
+                                        {stayOptions.map((option) => (
+                                            <button
+                                                key={option.id}
+                                                type="button"
+                                                role="radio"
+                                                aria-checked={selectedStayId === option.id}
+                                                onClick={() => { setSelectedStayId(option.id); setError(''); }}
+                                                className={`w-full text-left px-4 py-3 text-sm rounded-lg border transition-colors ${
+                                                    selectedStayId === option.id
+                                                        ? 'border-brand bg-brand-bg text-ink font-semibold'
+                                                        : 'border-line bg-page text-ink hover:border-strong'
+                                                }`}
+                                            >
+                                                {option.name}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
                         )}
 
                         {/* ── 프리미엄 협찬 조건부 필드 ── */}

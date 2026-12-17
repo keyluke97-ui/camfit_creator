@@ -2,7 +2,8 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { jwtVerify } from 'jose';
-import { submitContentUpload } from '@/lib/airtable';
+import { submitContentUpload, verifyStayApplicationOwnership } from '@/lib/airtable'; // CHANGED: 스테이 협찬 소유권
+import { isAirtableRecordId } from '@/lib/stayRules';
 import type { ContentSubmitPayload, SponsorshipType } from '@/types';
 // CHANGED: 안심취소 리워드(트랙 A 파일럿) 설정값 — 클라이언트와 같은 검증 기준
 import { parseSafeCancelReward } from '@/lib/safeCancelReward';
@@ -12,7 +13,8 @@ if (!process.env.NEXTAUTH_SECRET) {
 }
 const JWT_SECRET = new TextEncoder().encode(process.env.NEXTAUTH_SECRET);
 
-const VALID_SPONSORSHIP_TYPES: SponsorshipType[] = ['캠핑장 예약', '프리미엄 협찬'];
+// CHANGED (2026-12-16): 스테이 협찬 추가
+const VALID_SPONSORSHIP_TYPES: SponsorshipType[] = ['캠핑장 예약', '프리미엄 협찬', '스테이 협찬'];
 
 export async function POST(request: Request) {
     try {
@@ -30,7 +32,7 @@ export async function POST(request: Request) {
         const channelName = jwtPayload.channelName as string;
 
         const body = await request.json();
-        const { sponsorshipType, uploadDate, contentLink, accommodationRecordId, camfitLoungeUrl, officialCollabRequest, premiumCampaignRecordId } = body;
+        const { sponsorshipType, uploadDate, contentLink, accommodationRecordId, camfitLoungeUrl, officialCollabRequest, premiumCampaignRecordId, stayApplicationRecordId } = body; // CHANGED: stayApplicationRecordId
 
         // CHANGED: 콘텐츠2/3/4 다중 채널 링크 — optional, trim + 빈 값 제외 + 최대 3개
         const additionalContentLinks = Array.isArray(body.additionalContentLinks)
@@ -68,6 +70,16 @@ export async function POST(request: Request) {
             );
         }
 
+        // CHANGED (2026-12-16): 스테이 협찬 — 신청 선택 필수 + 본인 신청만 (링크 ID 배열로 판정, 표시값 매칭 금지)
+        if (sponsorshipType === '스테이 협찬') {
+            if (!isAirtableRecordId(stayApplicationRecordId)) {
+                return NextResponse.json({ error: '다녀온 스테이 신청을 선택해주세요.' }, { status: 400 });
+            }
+            if (!creatorId || !(await verifyStayApplicationOwnership(stayApplicationRecordId, creatorId))) {
+                return NextResponse.json({ error: '본인 스테이 신청만 선택할 수 있어요.' }, { status: 403 });
+            }
+        }
+
         // CHANGED: 안심취소 리워드 참여 검증 — 같은 달 여러 건 전달 허용 (인당 1건 선정은 검수에서)
         const safeCancel = parseSafeCancelReward(body.safeCancelReward);
         if (safeCancel.error) {
@@ -86,6 +98,8 @@ export async function POST(request: Request) {
             officialCollabRequest: sponsorshipType === '캠핑장 예약' ? officialCollabRequest : undefined,
             premiumCampaignRecordId: sponsorshipType === '프리미엄 협찬' ? premiumCampaignRecordId : undefined,
             premiumRegistrationRecordId: sponsorshipType === '프리미엄 협찬' ? (premiumId || undefined) : undefined,
+            // CHANGED (2026-12-16): 스테이 협찬 신청 링크
+            stayApplicationRecordId: sponsorshipType === '스테이 협찬' ? stayApplicationRecordId : undefined,
             // CHANGED: 채널명 + 제출 경로 필드 추가
             channelName,
             submissionSource: '크리에이터 포털 통해서 진행',

@@ -303,7 +303,8 @@ export interface PremiumRegisterPayload extends PremiumRegisterFormData {
 // ──────────────────────────────────────────────
 
 // CHANGED: 콘텐츠 전달 탭 — 협찬 종류 (캠핑 용품 제외)
-export type SponsorshipType = '캠핑장 예약' | '프리미엄 협찬';
+// CHANGED (2026-12-16): 스테이 협찬 추가 — Airtable 단일 선택 선택지와 글자까지 같아야 한다
+export type SponsorshipType = '캠핑장 예약' | '프리미엄 협찬' | '스테이 협찬';
 
 // CHANGED: 콘텐츠 제출 요청 페이로드
 export interface ContentSubmitPayload {
@@ -320,6 +321,8 @@ export interface ContentSubmitPayload {
     // 프리미엄 협찬
     premiumCampaignRecordId?: string;     // 캠지기 모집 폼 linked record
     premiumRegistrationRecordId?: string; // 프리미엄 협찬 신청 인플루언서 linked record (premiumId 자동)
+    // CHANGED (2026-12-16): 스테이 협찬 — 「스테이 신청」 linked record (본인 소유 확인 후)
+    stayApplicationRecordId?: string;
     // CHANGED: 채널명 + 제출 경로 필드 추가
     channelName?: string;                 // 인플루언서 컨텐츠 업로드 프라이머리 필드(채널명) 채우기
     submissionSource?: string;            // 제출 경로 표시 (포털: "크리에이터 포털 통해서 진행")
@@ -782,4 +785,74 @@ export interface AdminExtendResult {
     guards: string[];             // 비어 있으면 적용 가능
     applied: boolean;
     verified: boolean;            // 적용 후 재조회 검증 통과 여부 (applied=true일 때만 의미)
+}
+
+// ──────────────────────────────────────────────
+// 스테이 협찬 (펜션·글램핑·카라반 — 업체 쿠폰 1장 = 무료 1박)
+// 스펙: docs/superpowers/specs/2026-12-16-stay-friendly-portal-design.md §7
+// ──────────────────────────────────────────────
+
+// CHANGED: 스테이 신청 상태 — Airtable 「스테이 신청」.상태 단일 선택값과 글자 그대로 일치
+export type StayApplicationStatus = '예약 전' | '방문 예정' | '취소' | '노쇼';
+
+// CHANGED: 포털 표시 상태 — 저장값(StayApplicationStatus)에서 입실일·콘텐츠 제출 여부로 파생
+export type StayStatusView = '예약 전' | '방문 예정' | '콘텐츠 대기' | '완료' | '노쇼';
+
+// CHANGED: 포털 목록용 업체 — 쿠폰코드는 의도적으로 없음 (신청 전 노출 금지)
+export interface StayCampaign {
+    id: string;
+    name: string;
+    region: string;
+    stayType: string;          // 숙소 유형 (그로스 입력, 비면 '')
+    weekendOpen: boolean;      // 주말 100% 개방 = '열기'
+    endDate: string;           // 협찬 종료일 'YYYY-MM-DD'
+    remaining: number;         // 남은 자리
+    state: '모집중' | '마감';  // 포털 상태 (빈칸 업체는 목록에서 제외)
+}
+
+// CHANGED: 내 스테이 신청 (취소 제외)
+export interface StayApplication {
+    id: string;
+    stayCampaignId: string;
+    campaignName: string;
+    couponCode: string;
+    status: StayApplicationStatus;
+    checkInDate: string;       // 'YYYY-MM-DD' 또는 ''
+    room: string;
+    appliedAt: string;         // ISO
+    contentCount: number;
+}
+
+// CHANGED: Airtable raw — 「스테이 협찬」 (동기화 테이블 + 그로스 칸)
+export interface AirtableStayCampaignRecord {
+    id: string;
+    fields: {
+        '업체명'?: string;
+        '지역'?: string;
+        'MD이름'?: string;
+        '숙소 유형'?: string;
+        '숙소 유형 (구·수동)'?: string; // CHANGED (2026-12-17): 동기화 전환 중 임시 — 동기화 확인 후 제거
+        '주말 100% 개방'?: string;
+        '협찬 종료일'?: string;
+        '쿠폰코드'?: string;
+        '남은 자리'?: number;
+        '포털 상태'?: string;
+    };
+}
+
+// CHANGED: Airtable raw — 「스테이 신청」
+export interface AirtableStayApplicationRecord {
+    id: string;
+    fields: {
+        '크리에이터'?: string[];
+        '크리에이터 레코드 ID'?: string;
+        '스테이 업체'?: string[];
+        '업체명'?: string[];
+        '쿠폰코드'?: string[];
+        '상태'?: StayApplicationStatus;
+        '입실일'?: string;
+        '객실'?: string;
+        '신청 시각'?: string;
+        '콘텐츠 제출 수'?: number;
+    };
 }

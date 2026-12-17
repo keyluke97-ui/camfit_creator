@@ -21,6 +21,9 @@ interface SponsorshipTracksProps {
     profileLoaded: boolean;
     onApplyClick: (destination: ApplyTrackDestination) => void;
     onOfferClick: (destination: OfferTrackDestination) => void;
+    /** CHANGED (2026-12-16): 스테이 협찬 3번째 카드. 없거나 null이면 기존 2카드 그대로 (문구는 lib/stayRules.ts resolveStayTrack) */
+    stayTrack?: { title: string; subtitle: string } | null;
+    onStayClick?: () => void;
 }
 
 export default function SponsorshipTracks({
@@ -34,6 +37,8 @@ export default function SponsorshipTracks({
     profileLoaded,
     onApplyClick,
     onOfferClick,
+    stayTrack,
+    onStayClick,
 }: SponsorshipTracksProps) {
     const apply = resolveApplyTrack({ hasPremiumId, openCampaignCount });
     // 프로필 상태를 모르는 동안에는 '미등록'을 단정하지 않는다(OFFER_TRACK_LOADING 주석 참고).
@@ -59,7 +64,8 @@ export default function SponsorshipTracks({
                 id="sponsorship-tracks-title"
                 className="inline-block text-[10px] font-bold tracking-wider text-ink2 bg-subtle rounded-full px-2.5 py-1 mb-3"
             >
-                협찬 받는 방법 2가지
+                {/* CHANGED (2026-12-16): 스테이 카드가 보일 때만 3가지 */}
+                협찬 받는 방법 {stayTrack ? 3 : 2}가지
             </span>
 
             {/* CHANGED: aria-label을 두지 않는다. 접근 가능한 이름이 자식 텍스트를 덮어써서
@@ -111,6 +117,24 @@ export default function SponsorshipTracks({
                     {offer.message}
                 </span>
             </button>
+
+            {/* CHANGED (2026-12-16): 스테이 협찬 — 신청하기 카드와 같은 구조 + NEW 뱃지.
+                         flex 래퍼는 제안받기 카드와 같은 이유(접근 가능한 이름 띄어쓰기)로 둔다. */}
+            {stayTrack && (
+                <button
+                    type="button"
+                    onClick={onStayClick}
+                    className="w-full text-left bg-card border border-strong rounded-lg px-3.5 py-3 mt-2.5 hover:border-brand transition-colors"
+                >
+                    <span className="flex items-center gap-1.5">
+                        <span className="text-[15px] font-bold text-ink">{stayTrack.title}</span>
+                        <span className="text-[10px] font-bold rounded px-1.5 py-0.5 tracking-wide bg-brand-bg text-brand-strong">
+                            NEW
+                        </span>
+                    </span>
+                    <span className="block text-xs text-ink2 mt-1">{stayTrack.subtitle}</span>
+                </button>
+            )}
         </section>
     );
 }
