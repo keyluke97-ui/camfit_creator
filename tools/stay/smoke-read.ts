@@ -28,7 +28,7 @@ async function main() {
     check('테스트 업체 남은 자리', test?.remaining, 2);
     check('테스트 업체 종료일', test?.endDate, '2027-06-04');
     check('테스트 업체 숙소 유형', test?.stayType, '펜션');
-    check('포털 오픈 안 한 업체는 숨김', campaigns.every((c) => c.state === '모집중' || c.state === '마감'), true);
+    check('숨김·미완성 업체는 목록에서 빠짐', campaigns.every((c) => c.state === '모집중' || c.state === '마감'), true);
     check('목록 응답에 쿠폰코드 없음', JSON.stringify(campaigns).includes('STAYTEST'), false);
 
     const mine = await getMyStayApplications(creatorId);
