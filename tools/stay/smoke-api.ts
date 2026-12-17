@@ -1,6 +1,7 @@
 // tools/stay/smoke-api.ts
 // /api/stay 5개 라우트 실측 — 개발 서버(localhost)에 테스트 계정 JWT를 직접 서명해 호출한다.
 // 토큰은 이 프로세스 안에서만 쓰고 출력하지 않는다.
+// ⚠️ (2026-12-17) Task 0 테스트 데이터(테스트 크리에이터 2명·테스트 업체)는 오픈 후 정리돼 없다 — 다시 돌리려면 테스트 데이터부터 새로 만들 것
 // 실행: npx tsx --env-file=.env.local tools/stay/smoke-api.ts [baseUrl]            ← 읽기·거절만 (Airtable 쓰기 없음)
 //       npx tsx --env-file=.env.local tools/stay/smoke-api.ts [baseUrl] --write    ← ⚠️ 승인 후: 신청·입실일·취소·강등·콘텐츠 제출 흐름 (끝나면 테스트 신청·업로드 레코드 삭제)
 

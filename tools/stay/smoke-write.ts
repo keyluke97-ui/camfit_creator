@@ -3,6 +3,7 @@
 // 실행: npx tsx --env-file=.env.local tools/stay/smoke-write.ts  (사용자 승인 후)
 // 전제: Task 0 테스트 데이터 — STAY_TEST_CAMPAIGN_ID(계약 2, 포털 상태 모집중) · STAY_TEST_CREATOR_ID(등급 2) · STAY_TEST_CREATOR_ID_2(등급 3)
 // 대상은 테스트 업체에 연결된 신청뿐이다. 다른 업체 행은 읽지도 지우지도 않는다.
+// ⚠️ (2026-12-17) Task 0 테스트 데이터(테스트 크리에이터 2명·테스트 업체)는 오픈 후 정리돼 없다 — 다시 돌리려면 테스트 데이터부터 새로 만들 것
 
 import Airtable, { FieldSet } from 'airtable';
 import {

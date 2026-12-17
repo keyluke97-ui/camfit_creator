@@ -2,6 +2,7 @@
 // 스테이 협찬 조회 함수 실측 (읽기 전용 — Airtable에 쓰지 않는다).
 // 실행: npx tsx --env-file=.env.local tools/stay/smoke-read.ts
 // 전제: .env.local에 AIRTABLE_STAY_*_TABLE_ID, STAY_TEST_CREATOR_ID, STAY_TEST_CAMPAIGN_ID (Task 0)
+// ⚠️ (2026-12-17) Task 0 테스트 데이터(테스트 크리에이터 2명·테스트 업체)는 오픈 후 정리돼 없다 — 다시 돌리려면 테스트 데이터부터 새로 만들 것
 
 import { getStayCampaigns, getMyStayApplications, getCreatorTier } from '../../lib/airtable';
 

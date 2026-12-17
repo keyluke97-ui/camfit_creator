@@ -2944,8 +2944,8 @@ function mapStayCampaignRecord(record: AirtableStayCampaignRecord): StayCampaign
         id: record.id,
         name: firstValue(record.fields['업체명']),
         region: firstValue(record.fields['지역']),
-        // CHANGED (2026-12-17): 영업 베이스 동기화 「숙소 유형」이 붙기 전까지 옛 수동 칸을 대신 읽는다 (동기화 확인 후 옛 칸과 함께 제거)
-        stayType: firstValue(record.fields['숙소 유형']) || firstValue(record.fields['숙소 유형 (구·수동)']),
+        // CHANGED (2026-12-17): 동기화 「숙소 유형」 연결 확인 → 옛 수동 칸 「숙소 유형 (구·수동)」 대체 읽기 제거 (칸도 삭제)
+        stayType: firstValue(record.fields['숙소 유형']),
         weekendOpen: firstValue(record.fields['주말 100% 개방']) === '열기',
         endDate: firstValue(record.fields['협찬 종료일']).trim(),
         remaining: Number(record.fields['남은 자리'] ?? 0),
