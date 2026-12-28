@@ -38,6 +38,37 @@ export function resolveApplyTrack(input: {
 
 // ── 제안받기 (내부 용어: 지명형 협찬) ──
 
+// CHANGED (2026-12-28): 제안받기를 잠시 내려둔다. 개발 우선순위 조정으로 심사가 돌지 않는데
+//   「심사 중」·「보통 5영업일」이 계속 보여, 등록한 분들이 계정 문제로 오해했다.
+//   다시 열 때는 true로 바꾸면 카드 · 프로필 화면 · 저장이 함께 돌아온다.
+//   ⚠️ 켜기 전에 「심사대기」로 남아 있는 분들의 심사부터 처리할 것 — 안 그러면 같은 오해가 되풀이된다.
+export const OFFER_TRACK_ENABLED: boolean = false;
+
+/** 내려둔 동안의 안내 문구. 지킬 수 있는 사실만 적는다 — 여는 시기나 안내 연락을 약속하지 않는다. */
+export const OFFER_TRACK_CLOSED_NOTICE = {
+    title: '제안받기는 잠시 쉬고 있어요',
+    kept: '등록하신 정보는 그대로 보관하고 있어요.',
+    contact: '수정 · 삭제는 카카오톡 채널로 말씀해주세요.',
+} as const;
+
+/**
+ * 제안받기 카드를 보여줄지.
+ *
+ * ⚠️ **내려둔 동안에도 제안이 있으면 보여준다.** 받은 제안 화면으로 가는 링크가 이 카드뿐이라,
+ *    숨기면 회신 기한(2영업일)이 그대로 지나간다.
+ */
+export function shouldShowOfferTrack(
+    input: { offerCount: number; pendingCount: number },
+    enabled: boolean = OFFER_TRACK_ENABLED,
+): boolean {
+    return enabled || input.offerCount > 0 || input.pendingCount > 0;
+}
+
+/** 카드 묶음 제목. 카드가 하나뿐이면 "1가지"라고 세지 않는다. */
+export function sponsorshipTracksTitle(trackCount: number): string {
+    return trackCount > 1 ? `협찬 받는 방법 ${trackCount}가지` : '협찬 받는 방법';
+}
+
 export type OfferTrackState =
     | 'LOADING'
     | 'UNREGISTERED'

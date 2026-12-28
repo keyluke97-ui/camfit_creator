@@ -5,7 +5,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import OfferCard from '@/components/OfferCard';
 import OfferDetailModal from '@/components/OfferDetailModal';
+import OfferTrackClosedNotice from '@/components/OfferTrackClosedNotice';
 import { readSeen, markSeen, unseenIds } from '@/lib/offerSeen';
+import { OFFER_TRACK_ENABLED } from '@/lib/sponsorshipTrackRules';
 import type { Offer } from '@/types';
 
 /**
@@ -102,13 +104,16 @@ export default function OffersPage() {
                         영영 잃는다. 여기가 그 유일한 복구 경로다.
                         px-2 py-2 = 터치 타깃 32px — text-xs 줄높이만으론 17px이라
                         WCAG 2.5.8 최소 24px에 미달한다. 유일한 경로라 더 중요하다. */}
-                    <button
-                        type="button"
-                        onClick={() => router.push('/dashboard/portfolio')}
-                        className="ml-auto text-xs font-medium text-ink2 hover:text-ink transition-colors px-2 py-2"
-                    >
-                        내 프로필
-                    </button>
+                    {/* CHANGED (2026-12-28): 제안받기를 내려둔 동안엔 프로필 화면도 닫혀 있어 링크를 숨긴다 */}
+                    {OFFER_TRACK_ENABLED && (
+                        <button
+                            type="button"
+                            onClick={() => router.push('/dashboard/portfolio')}
+                            className="ml-auto text-xs font-medium text-ink2 hover:text-ink transition-colors px-2 py-2"
+                        >
+                            내 프로필
+                        </button>
+                    )}
                 </div>
             </header>
 
@@ -126,6 +131,9 @@ export default function OffersPage() {
                             다시 시도
                         </button>
                     </div>
+                ) : offers.length === 0 && !OFFER_TRACK_ENABLED ? (
+                    // CHANGED (2026-12-28): 내려둔 동안엔 「프로필을 공개해두시면」 유도 대신 안내. 받은 제안이 있으면 아래 목록이 그대로 보인다
+                    <OfferTrackClosedNotice onBack={() => router.push('/dashboard')} />
                 ) : offers.length === 0 ? (
                     <div className="bg-card border border-line rounded-xl p-8 flex flex-col items-center gap-2">
                         <p className="text-sm font-bold text-ink">아직 받은 제안이 없어요</p>

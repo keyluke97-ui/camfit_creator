@@ -6,6 +6,7 @@ import { jwtVerify } from 'jose';
 import { getCreatorProfile, updateCreatorProfile } from '@/lib/airtable';
 import { CHANNEL_TYPES } from '@/lib/constants';
 import { violationMessage, wonjeongMessage } from '@/lib/creatorProfileRules';
+import { OFFER_TRACK_CLOSED_NOTICE, OFFER_TRACK_ENABLED } from '@/lib/sponsorshipTrackRules';
 import type { CreatorProfileUpdate, ChannelDetail } from '@/types';
 
 if (!process.env.NEXTAUTH_SECRET) {
@@ -82,6 +83,15 @@ export async function PATCH(request: NextRequest) {
         const creatorId = await resolveCreatorId();
         if (!creatorId) {
             return NextResponse.json({ error: '인증이 필요합니다.' }, { status: 401 });
+        }
+
+        // CHANGED (2026-12-28): 제안받기를 내려둔 동안 저장을 막는다. 배포 전에 열어둔 화면에서
+        //   공개 신청이 들어오면 「심사대기」가 다시 쌓인다. 조회(GET)는 신청 모달의 이메일 프리필이 쓰므로 그대로 둔다.
+        if (!OFFER_TRACK_ENABLED) {
+            return NextResponse.json(
+                { error: `${OFFER_TRACK_CLOSED_NOTICE.title}. ${OFFER_TRACK_CLOSED_NOTICE.contact}` },
+                { status: 403 }
+            );
         }
 
         const body = await request.json();
