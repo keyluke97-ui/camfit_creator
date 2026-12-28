@@ -5,7 +5,13 @@
 // ⚠️ 뱃지·문구·이동지는 lib/sponsorshipTrackRules.ts가 정한다. 여기엔 표현만 둔다.
 'use client';
 
-import { resolveApplyTrack, resolveOfferTrack, OFFER_TRACK_LOADING } from '@/lib/sponsorshipTrackRules';
+import {
+    resolveApplyTrack,
+    resolveOfferTrack,
+    shouldShowOfferTrack,
+    sponsorshipTracksTitle,
+    OFFER_TRACK_LOADING,
+} from '@/lib/sponsorshipTrackRules';
 import type { ApplyTrackDestination, OfferTrackDestination } from '@/lib/sponsorshipTrackRules';
 import type { ReviewStatus } from '@/types';
 
@@ -49,6 +55,9 @@ export default function SponsorshipTracks({
         : resolveOfferTrack({ reviewStatus, isPublic, offerCount, pendingCount, newOfferCount });
     // 반려만 위험 톤. 나머지는 브랜드 그린을 유지해 '제안받기'가 늘 같은 자리로 읽히게 한다.
     const isRejected = offer.tone === 'danger';
+    // CHANGED (2026-12-28): 제안받기를 내려둔 동안 카드 숨김 — 받은 제안이 있는 사람에게만 보인다
+    const showOfferTrack = shouldShowOfferTrack({ offerCount, pendingCount });
+    const trackCount = 1 + (showOfferTrack ? 1 : 0) + (stayTrack ? 1 : 0);
 
     return (
         // CHANGED: aria-label 대신 pill을 aria-labelledby로 참조 — 라벨과 보이는 제목이
@@ -64,8 +73,8 @@ export default function SponsorshipTracks({
                 id="sponsorship-tracks-title"
                 className="inline-block text-[10px] font-bold tracking-wider text-ink2 bg-subtle rounded-full px-2.5 py-1 mb-3"
             >
-                {/* CHANGED (2026-12-16): 스테이 카드가 보일 때만 3가지 */}
-                협찬 받는 방법 {stayTrack ? 3 : 2}가지
+                {/* CHANGED (2026-12-28): 실제로 보이는 카드 수로 센다 (제안받기 숨김 · 스테이 노출 여부 반영) */}
+                {sponsorshipTracksTitle(trackCount)}
             </span>
 
             {/* CHANGED: aria-label을 두지 않는다. 접근 가능한 이름이 자식 텍스트를 덮어써서
@@ -74,7 +83,7 @@ export default function SponsorshipTracks({
             <button
                 type="button"
                 onClick={() => onApplyClick(apply.destination)}
-                className="w-full text-left bg-card border border-strong rounded-lg px-3.5 py-3 mb-2.5 hover:border-brand transition-colors"
+                className={`w-full text-left bg-card border border-strong rounded-lg px-3.5 py-3 hover:border-brand transition-colors ${showOfferTrack ? 'mb-2.5' : ''}`}
             >
                 <span className="block text-[15px] font-bold text-ink">신청하기</span>
                 <span className="block text-xs text-ink2 mt-1">{apply.message}</span>
@@ -85,38 +94,40 @@ export default function SponsorshipTracks({
                          테두리 없는 브랜드 톤과 높이를 맞추려고 border-transparent를 둔다. */}
             {/* ⚠️ Tailwind v4에서 `border` 단독의 기본색은 currentColor다(v3의 gray-200에서 바뀜).
                      OfferTrackTone에 톤을 추가하면 border-* 색도 반드시 함께 지정해라. */}
-            <button
-                type="button"
-                onClick={() => onOfferClick(offer.destination)}
-                className={`w-full text-left rounded-lg px-3.5 py-3 border transition-colors ${
-                    isRejected
-                        ? 'bg-red-500/10 border-red-500/60 hover:border-red-500'
-                        : 'bg-brand border-transparent hover:bg-brand-hover'
-                }`}
-            >
-                {/* ⚠️ 이 flex 래퍼가 접근 가능한 이름의 띄어쓰기를 만든다. 자식 span들이
-                         flex item이라 blockify되어 "제안받기 새 제안 1 …"로 분리돼 읽힌다.
-                         평범한 inline span으로 바꾸면 "제안받기새 제안 1"로 붙는다. */}
-                <span className="flex items-center gap-1.5">
-                    <span className={`text-[15px] font-bold ${isRejected ? 'text-red-700' : 'text-black'}`}>
-                        제안받기
-                    </span>
-                    {offer.badge && (
-                        <span
-                            className={`text-[10px] font-bold rounded px-1.5 py-0.5 tracking-wide ${
-                                isRejected
-                                    ? 'text-red-700 border border-red-500'
-                                    : 'bg-black text-brand'
-                            }`}
-                        >
-                            {offer.badge}
+            {showOfferTrack && (
+                <button
+                    type="button"
+                    onClick={() => onOfferClick(offer.destination)}
+                    className={`w-full text-left rounded-lg px-3.5 py-3 border transition-colors ${
+                        isRejected
+                            ? 'bg-red-500/10 border-red-500/60 hover:border-red-500'
+                            : 'bg-brand border-transparent hover:bg-brand-hover'
+                    }`}
+                >
+                    {/* ⚠️ 이 flex 래퍼가 접근 가능한 이름의 띄어쓰기를 만든다. 자식 span들이
+                             flex item이라 blockify되어 "제안받기 새 제안 1 …"로 분리돼 읽힌다.
+                             평범한 inline span으로 바꾸면 "제안받기새 제안 1"로 붙는다. */}
+                    <span className="flex items-center gap-1.5">
+                        <span className={`text-[15px] font-bold ${isRejected ? 'text-red-700' : 'text-black'}`}>
+                            제안받기
                         </span>
-                    )}
-                </span>
-                <span className={`block text-xs mt-1 ${isRejected ? 'text-red-700' : 'text-black/70'}`}>
-                    {offer.message}
-                </span>
-            </button>
+                        {offer.badge && (
+                            <span
+                                className={`text-[10px] font-bold rounded px-1.5 py-0.5 tracking-wide ${
+                                    isRejected
+                                        ? 'text-red-700 border border-red-500'
+                                        : 'bg-black text-brand'
+                                }`}
+                            >
+                                {offer.badge}
+                            </span>
+                        )}
+                    </span>
+                    <span className={`block text-xs mt-1 ${isRejected ? 'text-red-700' : 'text-black/70'}`}>
+                        {offer.message}
+                    </span>
+                </button>
+            )}
 
             {/* CHANGED (2026-12-16): 스테이 협찬 — 신청하기 카드와 같은 구조 + NEW 뱃지.
                          flex 래퍼는 제안받기 카드와 같은 이유(접근 가능한 이름 띄어쓰기)로 둔다. */}

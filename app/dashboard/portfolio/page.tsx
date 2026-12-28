@@ -2,7 +2,9 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+import OfferTrackClosedNotice from '@/components/OfferTrackClosedNotice';
 import PortfolioEditForm from '@/components/PortfolioEditForm';
+import { OFFER_TRACK_ENABLED } from '@/lib/sponsorshipTrackRules';
 
 export default function PortfolioPage() {
     const router = useRouter();
@@ -24,7 +26,10 @@ export default function PortfolioPage() {
                 </div>
             </header>
             <main className="max-w-md mx-auto px-5 py-6">
-                <PortfolioEditForm />
+                {/* CHANGED (2026-12-28): 제안받기를 내려둔 동안 등록 폼 대신 안내 — 「캠핏 확인 중 · 5영업일」 문구가 함께 가려진다 */}
+                {OFFER_TRACK_ENABLED
+                    ? <PortfolioEditForm />
+                    : <OfferTrackClosedNotice onBack={() => router.push('/dashboard')} />}
             </main>
         </div>
     );

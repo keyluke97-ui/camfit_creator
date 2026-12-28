@@ -18,7 +18,9 @@ import {
 import { unseenIds } from '../../lib/offerSeen';
 import { VISIT_REGIONS, getWonjeongCandidates } from '../../lib/constants';
 import type { CreatorProfileUpdate } from '../../types';
-import { resolveApplyTrack, resolveOfferTrack, OFFER_TRACK_LOADING } from '../../lib/sponsorshipTrackRules';
+import {
+    resolveApplyTrack, resolveOfferTrack, shouldShowOfferTrack, sponsorshipTracksTitle, OFFER_TRACK_LOADING,
+} from '../../lib/sponsorshipTrackRules';
 
 let pass = 0;
 let fail = 0;
@@ -553,6 +555,19 @@ check('제안받기 6 — 알 수 없는 심사상태는 미등록 폴백',
 check('NEW 뱃지는 미등록에서만',
     (['심사대기', '반려', '승인'] as const).map((st) => resolveOfferTrack({ ...OFFER_BASE, reviewStatus: st }).badge === 'NEW'),
     [false, false, false]);
+
+// CHANGED (2026-12-28): 제안받기 내려두기 — 스위치 값과 무관하게 두 경우를 모두 고정한다.
+check('내려둔 동안 — 제안이 없으면 카드를 숨긴다',
+    shouldShowOfferTrack({ offerCount: 0, pendingCount: 0 }, false), false);
+// ⚠️ 수신함 링크가 이 카드뿐이라, 여기가 깨지면 회신 기한이 조용히 지나간다.
+check('내려둔 동안 — 받은 제안이 있으면 보여준다 (대기 · 확정)',
+    [shouldShowOfferTrack({ offerCount: 1, pendingCount: 1 }, false), shouldShowOfferTrack({ offerCount: 1, pendingCount: 0 }, false)],
+    [true, true]);
+check('다시 열면 제안이 없어도 보인다',
+    shouldShowOfferTrack({ offerCount: 0, pendingCount: 0 }, true), true);
+check('카드 묶음 제목은 보이는 카드 수로 센다',
+    [1, 2, 3].map(sponsorshipTracksTitle),
+    ['협찬 받는 방법', '협찬 받는 방법 2가지', '협찬 받는 방법 3가지']);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);
