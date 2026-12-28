@@ -55,8 +55,8 @@ export const SAFE_CANCEL_PARTICIPATION_TYPES = [
         value: '클립형',
         label: '클립형',
         points: SAFE_CANCEL_GRADE_POINTS.source,
-        // CHANGED: 제공 클립 Step 1·2·3 → 9초 영상 1편으로 교체 (2026-12-16) — 영상 전체 삽입이 조건
-        hint: '기본형 조건 + 제공 영상(9초) 전체 삽입',
+        // CHANGED: 제공 영상 9초 1편 → 4편 중 1편 선택 (2026-12-28) — 고른 영상 전체 삽입이 조건
+        hint: '기본형 조건 + 제공 영상 4편 중 1편 전체 삽입',
         captionText:
             '안심취소 캠핑장으로 예약할 때 광고 하나만 보면, 취소해도 수수료를 최대 100%까지 캠핏 포인트로 돌려받아요 (적용 조건 · 지급 시점은 캠핏 앱 확인, 캠핑장 운영 사정에 따라 안심취소 서비스 적용이 종료될 수 있음)',
         isClip: true,
@@ -92,12 +92,13 @@ export const SAFE_CANCEL_VIDEO_TEXT_RULES = [
 ] as const;
 
 // 클립형 조건 (가이드 「클립형 조건」과 동일)
-// CHANGED: 9초 영상 1편 교체에 맞춰 가이드와 같은 문구로 — 자르기만 금지, 속도 · 자막 · 음악은 자유 (사용자 결정 2026-12-16)
+// CHANGED: 제공 영상 4편 중 1편 선택으로 변경 (2026-12-28) — 자르기만 금지, 속도 · 자막 · 음악은 자유 (2026-12-16 결정 유지)
+// 고지 문구 위치가 영상마다 달라 「마지막 고지 문구」 → 「고지 문구」
 // CHANGED: 영상 안내 텍스트 조건 반영에 맞춰 가이드 4번 조건(안내 텍스트와 클립 함께 넣기)도 추가
 export const SAFE_CANCEL_CLIP_RULES = [
-    '제공 영상(9초)을 자르지 말고 처음부터 끝까지 모두 넣어 주세요',
+    '제공 영상 4편 중 1편을 골라, 자르지 말고 처음부터 끝까지 넣어 주세요',
     '영상 속 내용을 알아볼 수 있게 넣어 주세요. 너무 작게 넣으면 클립형으로 인정되지 않을 수 있어요',
-    '영상 속 문구나 마지막 고지 문구는 가리거나 바꾸지 말아 주세요',
+    '영상 속 문구나 고지 문구는 가리거나 바꾸지 말아 주세요',
     '기본형의 영상 안내 텍스트도 함께 넣어 주세요. 클립 속 문구를 가리지 않는 위치면 돼요',
     '속도 조절 · 자막 · 음악은 자유예요',
 ] as const;
@@ -139,8 +140,8 @@ export const SAFE_CANCEL_CHECKLIST: readonly {
     { key: 'addedCaptionRules', kind: 'check', label: '캡션(본문 · 설명란)에 [광고] 표시 · 안심취소 소개 문구 · #캠핏 #안심취소를 모두 넣었어요', hint: '' },
     // CHANGED: 가이드 11/12 개정 — 영상 안내 텍스트 체크 추가 (두 유형 공통). 새 key라 배포 직전에 열어 둔 화면은 새로고침해야 전달됨
     { key: 'addedVideoText', kind: 'check', label: '영상 화면에 안내 텍스트를 넣었어요', hint: SAFE_CANCEL_VIDEO_TEXT },
-    // CHANGED: 9초 영상 전체 삽입 기준으로 문구 교체. key는 그대로 둠 — 배포 직후 열려 있던 옛 화면이 보내는 key와 서버 검증이 어긋나지 않게 (Airtable엔 key가 저장되지 않음)
-    { key: 'includedStep2Clip', kind: 'check', label: '제공 영상(9초)을 자르지 않고 처음부터 끝까지 넣었어요', hint: '영상 속 문구 · 마지막 고지 문구는 가리거나 바꾸지 않았어요', onlyFor: '클립형' },
+    // CHANGED: 제공 영상 4편 중 1편 전체 삽입 기준으로 문구 교체. key는 그대로 둠 — 배포 직후 열려 있던 옛 화면이 보내는 key와 서버 검증이 어긋나지 않게 (Airtable엔 key가 저장되지 않음)
+    { key: 'includedStep2Clip', kind: 'check', label: '제공 영상 4편 중 1편을 자르지 않고 처음부터 끝까지 넣었어요', hint: '영상 속 문구 · 고지 문구는 가리거나 바꾸지 않았어요', onlyFor: '클립형' },
     { key: 'agreedRevisionRequest', kind: 'consent', label: `업로드 후 ${SAFE_CANCEL_KEEP_PUBLIC_MONTHS}개월 공개를 유지하고, 안심취소 표현이 사실과 다르거나 안심취소 정책이 바뀌면 캠핏의 수정 · 삭제 요청에 협조해요.`, hint: '' },
 ];
 
